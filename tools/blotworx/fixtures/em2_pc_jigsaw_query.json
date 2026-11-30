@@ -1,0 +1,54 @@
+{
+  "source_sha256": "80fdf5ea01fdde0e0e640bb0bade4b8af6c90686ed78f51473870b734b8056cb",
+  "cases": {
+    "missing_handle": {
+      "initialized_previous": "00000000",
+      "returns_f32": [
+        "00000000",
+        "00000000"
+      ]
+    },
+    "unresolved_handle": {
+      "initialized_previous": "00000000",
+      "returns_f32": [
+        "00000000",
+        "00000000"
+      ]
+    },
+    "missing_component": {
+      "initialized_previous": "00000000",
+      "returns_f32": [
+        "00000000",
+        "00000000"
+      ]
+    },
+    "missing_root": {
+      "initialized_previous": "00000000",
+      "returns_f32": [
+        "3f000000",
+        "00000000"
+      ]
+    },
+    "empty_root": {
+      "initialized_previous": "00000000",
+      "returns_f32": [
+        "00000000",
+        "ffc00000"
+      ]
+    },
+    "partly_painted": {
+      "initialized_previous": "00000000",
+      "returns_f32": [
+        "00000000",
+        "3f3a2e8c"
+      ]
+    },
+    "previous_snapshot": {
+      "initialized_previous": "00000000",
+      "returns_f32": [
+        "3e800000",
+        "3f2aaaab"
+      ]
+    }
+  }
+}

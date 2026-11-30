@@ -23,6 +23,8 @@ pub struct Settings {
     pub fill: f32,
     pub occlusion: f32,
     pub contact_radius: f32,
+    pub reflections: f32,
+    pub sky_tint: [f32; 3],
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -38,6 +40,8 @@ impl Default for Settings {
             fill: 0.,
             occlusion: 0.,
             contact_radius: 0.35,
+            reflections: 0.,
+            sky_tint: [0.55, 0.72, 1.0],
         }
     }
 }
@@ -57,6 +61,8 @@ impl Settings {
                 fill: 0.03,
                 occlusion: 0.2,
                 contact_radius: 0.2,
+                reflections: 0.18,
+                sky_tint: [0.65, 0.78, 0.98],
             },
             Self {
                 mode: 2,
@@ -70,8 +76,61 @@ impl Settings {
                 fill: 0.12,
                 occlusion: 0.8,
                 contact_radius: 0.35,
+                reflections: 0.62,
+                sky_tint: [0.52, 0.72, 1.0],
             },
         ]
+    }
+    /// Scene-aware Remix preset that adapts lighting, sky reflections, and color grading
+    /// to the active EM1/EM2 biome without modifying authored assets or gameplay timing.
+    pub fn remix_for_scene(
+        base_surface: Self,
+        base_finish: super::scene_finish::Settings,
+        scene_name: &str,
+    ) -> (Self, super::scene_finish::Settings) {
+        let lower = scene_name.to_ascii_lowercase();
+        let mut s = base_surface;
+        let mut f = base_finish;
+        if lower.contains("dbc") || lower.contains("darkbeauty") || lower.contains("shadowblot") {
+            // Gothic castle / Blot storm: cool indigo sky reflections, crisp rim contrast.
+            s.sky_tint = [0.46, 0.52, 0.96];
+            s.reflections = s.reflections.max(0.72);
+            s.shadows = s.shadows.max(0.9);
+            f.warmth = -0.02;
+            f.bloom = f.bloom.max(0.62);
+            f.contrast = f.contrast.max(1.14);
+        } else if lower.contains("gv_") || lower.contains("sw_") || lower.contains("rbc") || lower.contains("ost") {
+            // Storybook Gremlin Village / Small World / Rainbow Caverns / OsTown: vibrant glazed paint.
+            s.sky_tint = [0.62, 0.85, 1.0];
+            s.reflections = s.reflections.max(0.58);
+            f.saturation = f.saturation.max(1.16);
+            f.warmth = 0.03;
+            f.bloom = f.bloom.max(0.52);
+        } else if lower.contains("tl_") || lower.contains("tcy") || lower.contains("mst") || lower.contains("ftl") || lower.contains("mjm") {
+            // Tomorrow City / Autotopia / Gulch / Prescott / Mad Doctor's Ride: metallic neon & industrial sheen.
+            s.sky_tint = [0.38, 0.86, 1.0];
+            s.reflections = s.reflections.max(0.78);
+            s.roughness = s.roughness.min(0.42);
+            f.bloom = f.bloom.max(0.68);
+            f.threshold = f.threshold.min(0.6);
+        } else if lower.contains("hm_") || lower.contains("lmr") || lower.contains("nos") || lower.contains("potw") {
+            // Lonesome Manor / Bog Easy / Pirates: eerie emerald/moonlit reflections & atmospheric fog bloom.
+            s.sky_tint = [0.36, 0.78, 0.64];
+            s.reflections = s.reflections.max(0.66);
+            f.warmth = -0.015;
+            f.vignette = f.vignette.max(0.2);
+        } else if lower.contains("meanstreet") || lower.contains("vtl") || lower.contains("yensid") {
+            // Mean Street / Ventureland / Yen Sid's Lab: warm golden-hour nostalgia & polished wood/brass.
+            s.sky_tint = [0.95, 0.78, 0.56];
+            s.reflections = s.reflections.max(0.56);
+            f.warmth = 0.04;
+        } else if lower.contains("2d_") || lower.contains("transition_") {
+            // 2D Projector film reels: crisp cel readability with restrained reflections.
+            s.reflections = s.reflections.min(0.28);
+            f.bloom = f.bloom.min(0.32);
+            f.vignette = f.vignette.max(0.22);
+        }
+        (s, f)
     }
     pub fn sanitize(&mut self) {
         self.mode = self.mode.min(2);
@@ -86,8 +145,12 @@ impl Settings {
             (&mut self.fill, 0., 0.4, 0.),
             (&mut self.occlusion, 0., 1., 0.),
             (&mut self.contact_radius, 0.05, 1.5, 0.35),
+            (&mut self.reflections, 0., 1.5, 0.25),
         ] {
             *x = if x.is_finite() { x.clamp(a, b) } else { d };
+        }
+        for c in &mut self.sky_tint {
+            *c = if c.is_finite() { c.clamp(0., 2.) } else { 0.75 };
         }
     }
     pub fn ui(&mut self, ui: &mut egui::Ui) {
@@ -116,6 +179,7 @@ impl Settings {
                         ("Surface detail", &mut self.detail, 0.0..=0.6),
                         ("Shadow softness", &mut self.softness, 0.5..=4.0),
                         ("Contact radius", &mut self.contact_radius, 0.05..=1.5),
+                        ("Reflections", &mut self.reflections, 0.0..=1.5),
                     ] {
                         ui.label(n);
                         ui.add(egui::Slider::new(v, r));
@@ -168,7 +232,7 @@ fn group_applies(object: &str, light: &str) -> bool {
 }
 /// Uniform locations are immutable for the lifetime of a linked program.
 #[derive(Clone)]
-pub(super) struct Uniforms {
+pub(crate) struct Uniforms {
     bw_clusters: Option<glow::UniformLocation>,
     bw_group_masks: Option<glow::UniformLocation>,
     bw_lights: Option<glow::UniformLocation>,
@@ -189,6 +253,7 @@ pub(super) struct Uniforms {
     bw_view: Option<glow::UniformLocation>,
     bw_light_vp: Option<glow::UniformLocation>,
     bw_has_shadow: Option<glow::UniformLocation>,
+    bw_remix_env: Option<glow::UniformLocation>,
 }
 
 impl Uniforms {
@@ -214,6 +279,7 @@ impl Uniforms {
             bw_view: gl.get_uniform_location(program, "bw_view"),
             bw_light_vp: gl.get_uniform_location(program, "bw_light_vp"),
             bw_has_shadow: gl.get_uniform_location(program, "bw_has_shadow"),
+            bw_remix_env: gl.get_uniform_location(program, "bw_remix_env"),
         }
     }
 }
@@ -394,6 +460,13 @@ impl State {
         draws: &[GpuDrawCommand],
         lights: &[GpuLight],
     ) -> Result<(), String> {
+        #[cfg(target_os = "emscripten")]
+        {
+            let _ = (gl, draws, lights);
+            return Ok(());
+        }
+        #[cfg(not(target_os = "emscripten"))]
+        {
         self.object_groups.clear();
         let mut names = Vec::<String>::new();
         let mut name_ids = HashMap::<String, i32>::new();
@@ -486,6 +559,7 @@ impl State {
             self.buffer_uploads += 1;
         }
         Ok(())
+        }
     }
     unsafe fn upload_buffer(
         gl: &glow::Context,
@@ -561,21 +635,25 @@ impl State {
         );
         gl.uniform_1_i32(uniforms.bw_lights.as_ref(), 11);
         gl.uniform_1_i32(uniforms.bw_depth.as_ref(), 10);
-        gl.active_texture(glow::TEXTURE11);
-        gl.bind_sampler(11, None);
-        gl.bind_texture(glow::TEXTURE_BUFFER, self.texture);
+        if !cfg!(target_os = "emscripten") {
+            gl.active_texture(glow::TEXTURE11);
+            gl.bind_sampler(11, None);
+            gl.bind_texture(glow::TEXTURE_BUFFER, self.texture);
+        }
         gl.active_texture(glow::TEXTURE10);
         gl.bind_sampler(10, None);
         gl.bind_texture(
             glow::TEXTURE_2D,
             if shadow_pass { None } else { self.shadow },
         );
-        gl.active_texture(glow::TEXTURE12);
-        gl.bind_sampler(12, None);
-        gl.bind_texture(glow::TEXTURE_BUFFER, self.cluster_texture);
-        gl.active_texture(glow::TEXTURE13);
-        gl.bind_sampler(13, None);
-        gl.bind_texture(glow::TEXTURE_BUFFER, self.group_texture);
+        if !cfg!(target_os = "emscripten") {
+            gl.active_texture(glow::TEXTURE12);
+            gl.bind_sampler(12, None);
+            gl.bind_texture(glow::TEXTURE_BUFFER, self.cluster_texture);
+            gl.active_texture(glow::TEXTURE13);
+            gl.bind_sampler(13, None);
+            gl.bind_texture(glow::TEXTURE_BUFFER, self.group_texture);
+        }
         if !enabled {
             return;
         }
@@ -680,6 +758,13 @@ impl State {
         gl.uniform_1_i32(
             uniforms.bw_has_shadow.as_ref(),
             i32::from(self.shadow_valid),
+        );
+        gl.uniform_4_f32(
+            uniforms.bw_remix_env.as_ref(),
+            s.sky_tint[0],
+            s.sky_tint[1],
+            s.sky_tint[2],
+            s.reflections,
         );
     }
 }
@@ -825,12 +910,53 @@ impl State {
             .map(|t| (t.fbo, t.color, t.indirect, t.depth))
     }
 }
+#[cfg(target_os = "emscripten")]
+const FRAGMENT: &str = r#"
+layout(location=1) out vec4 bw_indirect_color;vec3 bw_indirect_term;
+uniform int bw_hdr;uniform int bw_style;uniform mat4 bw_model;uniform vec3 bw_eye;
+uniform vec4 bw_light_settings;uniform vec4 bw_surface;
+uniform sampler2D bw_depth;uniform mat4 bw_light_vp;uniform bool bw_has_shadow;uniform vec4 bw_remix_env;
+float bw_shadow(vec3 N,vec3 L){
+ if(!bw_has_shadow||bw_surface.z<=0.)return 1.;vec4 p=bw_light_vp*vec4(bw_position,1.);vec3 uv=p.xyz/p.w*.5+.5;
+ if(any(lessThan(uv,vec3(0.)))||any(greaterThan(uv,vec3(1.))))return 1.;
+ float bias=max(.00008,.0004*(1.-max(dot(N,L),0.)));vec2 t=1./vec2(textureSize(bw_depth,0));float lit=0.;int r=bw_style==2?2:1;float count=0.;
+ for(int y=-r;y<=r;y++)for(int x=-r;x<=r;x++){lit+=step(uv.z-bias,texture(bw_depth,uv.xy+vec2(x,y)*t*bw_surface.w).r);count+=1.;}
+ return mix(1.,lit/count,bw_surface.z);
+}
+vec3 bw_relight(vec3 authored){
+ vec3 N=length(bw_normal)>1e-6?normalize(bw_normal):normalize(cross(dFdx(bw_position),dFdy(bw_position)));
+ if(!gl_FrontFacing)N=-N;
+ vec3 baked=pow(clamp(authored,0.,1.),vec3(2.2));vec3 albedo=bw_style==2?bw_material_albedo(authored):baked;N=bw_material_normal(N);
+ vec3 V=normalize(bw_eye-bw_position);float nv=max(dot(N,V),.001);float rough=max(bw_material_roughness(bw_surface.x),.12);float metallic=bw_material_metallic();
+ float hemispheric=.3+.7*max(N.y,0.);
+ vec3 L=normalize(vec3(0.45,0.78,0.42));float nl=max(dot(N,L),0.);vec3 H=normalize(L+V);float nh=max(dot(N,H),0.);
+ float shade=bw_shadow(N,L);
+ float spec=pow(nh,mix(64.,6.,rough))*bw_light_settings.z*0.35;
+ vec3 direct=(albedo*0.45+vec3(spec))*nl*shade;
+ vec3 indirect=baked*bw_light_settings.y*(.88+.12*hemispheric);
+ bw_indirect_term=max(indirect+albedo*vec3(bw_light_settings.w*hemispheric),vec3(0.));
+ vec3 env_refl=vec3(0.);
+ if(bw_remix_env.w>0.){
+  vec3 R=reflect(-V,N);float sky_t=clamp(R.y*.5+.5,0.,1.);
+  vec3 ground_c=bw_remix_env.rgb*.18+baked*.15;
+  vec3 sky_c=mix(bw_remix_env.rgb*.55,bw_remix_env.rgb*1.35,sky_t*sky_t);
+  vec3 env_sample=mix(ground_c,sky_c,smoothstep(.35,.75,sky_t));
+  vec3 F0_env=mix(vec3(.04),albedo,metallic);
+  vec3 F_env=F0_env+(max(vec3(1.-rough),F0_env)-F0_env)*pow(1.-nv,5.);
+  env_refl=env_sample*F_env*bw_remix_env.w*(1.-rough*.65);
+ }
+ return max(bw_indirect_term+direct*bw_light_settings.x+env_refl,vec3(0.));
+}
+void main(){bw_original_fragment();bw_indirect_color=vec4(0.,0.,0.,frag_color.a);if(bw_style!=0){frag_color.rgb=bw_relight(frag_color.rgb);bw_indirect_color.rgb=bw_indirect_term;}else if(bw_hdr!=0)frag_color.rgb=pow(max(frag_color.rgb,vec3(0.)),vec3(2.2));}
+"#;
+
+#[cfg(not(target_os = "emscripten"))]
 const FRAGMENT: &str = r#"
 layout(location=1) out vec4 bw_indirect_color;vec3 bw_indirect_term;
 uniform int bw_hdr;uniform int bw_style;uniform mat4 bw_model;uniform vec3 bw_eye;
 uniform vec4 bw_light_settings;uniform vec4 bw_surface;
 uniform samplerBuffer bw_lights;uniform isamplerBuffer bw_clusters;uniform usamplerBuffer bw_group_masks;uniform int bw_object_group;uniform int bw_group_words;uniform ivec3 bw_grid_size;uniform vec4 bw_grid_depth;uniform vec2 bw_viewport_origin;uniform mat4 bw_view;
-uniform sampler2D bw_depth;uniform mat4 bw_light_vp;uniform bool bw_has_shadow;
+uniform sampler2D bw_depth;uniform mat4 bw_light_vp;uniform bool bw_has_shadow;uniform vec4 bw_remix_env;
 float bw_shadow(vec3 N,vec3 L){
  if(!bw_has_shadow||bw_surface.z<=0.)return 1.;vec4 p=bw_light_vp*vec4(bw_position,1.);vec3 uv=p.xyz/p.w*.5+.5;
  if(any(lessThan(uv,vec3(0.)))||any(greaterThan(uv,vec3(1.))))return 1.;
@@ -868,7 +994,17 @@ vec3 bw_relight(vec3 authored){
  // Analytic hemisphere fill is an explicit enhancement, not claimed baked GI.
  vec3 indirect=baked*bw_light_settings.y*(.88+.12*hemispheric);
  bw_indirect_term=max(indirect+albedo*(ambient*.2+vec3(bw_light_settings.w*hemispheric)),vec3(0.));
- vec3 result=bw_indirect_term+direct*bw_light_settings.x;
+ vec3 env_refl=vec3(0.);
+ if(bw_remix_env.w>0.){
+  vec3 R=reflect(-V,N);float sky_t=clamp(R.y*.5+.5,0.,1.);
+  vec3 ground_c=bw_remix_env.rgb*.18+baked*.15;
+  vec3 sky_c=mix(bw_remix_env.rgb*.55,bw_remix_env.rgb*1.35,sky_t*sky_t);
+  vec3 env_sample=mix(ground_c,sky_c,smoothstep(.35,.75,sky_t));
+  vec3 F0_env=mix(vec3(.04),albedo,metallic);
+  vec3 F_env=F0_env+(max(vec3(1.-rough),F0_env)-F0_env)*pow(1.-nv,5.);
+  env_refl=env_sample*F_env*bw_remix_env.w*(1.-rough*.65);
+ }
+ vec3 result=bw_indirect_term+direct*bw_light_settings.x+env_refl;
  return max(result,vec3(0.));
 }
 void main(){bw_original_fragment();bw_indirect_color=vec4(0.,0.,0.,frag_color.a);if(bw_style!=0){frag_color.rgb=bw_relight(frag_color.rgb);bw_indirect_color.rgb=bw_indirect_term;}else if(bw_hdr!=0)frag_color.rgb=pow(max(frag_color.rgb,vec3(0.)),vec3(2.2));}

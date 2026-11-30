@@ -725,9 +725,18 @@ impl Sector {
     /// Shortest directed graph route by geometric distance. This does not
     /// simulate runtime mesh traversal, agent clearance, or game movement rules.
     pub fn route(&self, start: usize, goal: usize) -> Result<Option<Vec<usize>>> {
+        ensure!(goal < self.nodes.len(), "Select a valid route destination");
+        self.visit_routes(start, |node| node == goal)
+    }
+
+    pub(crate) fn visit_routes(
+        &self,
+        start: usize,
+        mut accept: impl FnMut(usize) -> bool,
+    ) -> Result<Option<Vec<usize>>> {
         ensure!(
-            start < self.nodes.len() && goal < self.nodes.len(),
-            "Select valid route endpoints"
+            start < self.nodes.len(),
+            "Select a valid route origin"
         );
         #[derive(PartialEq)]
         struct Visit(f64, usize);
@@ -769,7 +778,7 @@ impl Sector {
             if cost > distance[node] {
                 continue;
             }
-            if node == goal {
+            if accept(node) {
                 let mut path = vec![node];
                 while let Some(parent) = previous[*path.last().unwrap()] {
                     path.push(parent);

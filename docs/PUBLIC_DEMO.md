@@ -1,21 +1,36 @@
-# Blotworx public demo
+# Blotworx Engine v0.5.0 — Getting Started
 
-Blotworx runs the Epic Mickey campaign with files imported from your own North American Wii disc image. Public demos ship a Windows x64 ZIP and an experimental Android ARM64 APK. The downloads contain the engine only.
+Blotworx Engine is a standalone native Rust runtime for the Epic Mickey campaign using files imported from your own North American Wii disc image. The download contains the engine only — no proprietary game files are included.
 
-1. Extract the demo ZIP to a folder you can write to.
-2. Open **Blotworx.exe** and choose or drop your disc image. Setup supports ISO, GCM, RVZ, WBFS, WIA, CISO, GCZ, NFS and a ZIP containing one supported image. Split images must be supplied unpacked with all parts together.
-3. Wait for setup to finish. From the original title screen, press **Enter** or your controller’s **A** button. Select **Start Game**, then choose a save slot.
+## Quick Start
 
-Use the same slot to continue from its last checkpoint. Game data and saves live in separate folders under `%LOCALAPPDATA%\Blotworx Engine`. Keep your original disc image if you want to reimport it later.
+1. Extract the ZIP archive to a folder you can write to.
+2. Open **Blotworx.exe** and choose or drop your disc image (`ISO`, `GCM`, `RVZ`, `WBFS`, `WIA`, `CISO`, `GCZ`, `NFS`, or a `ZIP` containing one supported image).
+3. Wait for setup to finish. From the title screen, press **Enter** or your controller's **A** button, select **Start Game**, and choose one of the 3 save slots.
 
-Keep the demo online for its first launch so it can fetch and verify its audio and movie codecs. They are cached for later launches.
+Game data and saves are stored in separate folders under `%LOCALAPPDATA%\Blotworx Engine`. Keep your original disc image if you ever want to reimport it.
 
-Blotworx checks GitHub for updates at launch. The update prompt shows the release notes and download size. You can dismiss it or download the update and restart to install. Your imported files and saves stay in place.
+## Controls
 
-Press **Esc** to pause and **F10** to open Blotworx settings. This is a development preview. Later-level progression, game behavior and visual accuracy are still being worked on.
+- **Move**: `WASD` / Left Stick
+- **Jump / Double Jump / Ledge Mantle**: `Space` / `A`
+- **Paint / Thinner**: `Q` / `E` (or Right / Left Triggers)
+- **Spin Attack**: `F` / `X`
+- **Interact**: `G` / `A`
+- **Sketches**: `1` Watch (Time-Slow), `2` Anvil (Crush), `3` TV (Enemy Distraction)
+- **Recenter Camera**: `C` / Left Bumper
+- **Pause Menu**: `Esc` / Start
+- **Engine Settings & Save Slots**: `F10`
 
-If the demo closes unexpectedly on Windows, choose **Yes** in the crash window to save a diagnostic report. If the splash screen stays open, use **Save diagnostic report** once it appears. Attach the text file and describe what happened. The report includes recent engine logs and may include local paths. Review it before sharing.
+## 16-Player Online Co-op Multiplayer
 
-If the window cannot open, the latest and previous logs are under `%LOCALAPPDATA%\Blotworx Engine`. Run `Blotworx.exe --support-report` from a terminal to see the same diagnostic text without starting the game.
+- Press **`F9`** to open the Multiplayer menu.
+- Choose your **Username** and pick any of the **16 unique Mickey pants colors** (matching your overhead username and chat color).
+- Click **Host Online Game (Up to 16)** to create a Room Code (e.g. `BLOT-7K3P`) — **zero port forwarding required**. Share the Room Code or click **Copy Discord Invite** so friends can join with one click.
+- **Host-Authoritative Progression**: The host controls level and world progression; mid-level joiners automatically sync globals, quests, painted/thinned geometry, doors/platforms, and enemy/boss states.
+- **Text Chat**: Press `T` to type, `Enter` to send.
+- **3D Proximity Voice Chat**: Hold `V` (Push-to-Talk) or enable Open Mic in the `F9` panel.
 
-For Android requirements, installation, and update behavior, see the [Android guide](https://github.com/Bloticle/blotworx/tree/main/android).
+## Updates & Diagnostics
+
+Blotworx checks GitHub for stable updates at launch while preserving your imported files and saves. If the engine ever encounters an unexpected issue, use **Save diagnostic report** or run `Blotworx.exe --support-report` from a terminal; logs are stored under `%LOCALAPPDATA%\Blotworx Engine`.

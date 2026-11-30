@@ -12,16 +12,20 @@ fn directory() -> Option<PathBuf> {
     return crate::android_app::storage();
     #[cfg(target_os = "horizon")]
     return Some(PathBuf::from("sdmc:/blotworx"));
-    #[cfg(not(any(target_os = "android", target_os = "horizon")))]
+    #[cfg(target_os = "emscripten")]
+    return crate::web_app::storage();
+    #[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "emscripten")))]
     Some(dirs::data_local_dir()?.join("Blotworx Engine"))
 }
 
-#[cfg(target_os = "horizon")]
+#[cfg(any(target_os = "horizon", target_os = "emscripten"))]
 pub fn install() -> Option<PathBuf> {
+    #[cfg(target_os = "emscripten")]
+    crate::web_app::init_logger();
     None
 }
 
-#[cfg(not(target_os = "horizon"))]
+#[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
 pub fn install() -> Option<PathBuf> {
     let directory = directory()?;
     fs::create_dir_all(&directory).ok()?;
@@ -110,7 +114,7 @@ pub fn report(level: Option<&str>, error: Option<&str>, elapsed: Option<std::tim
             }
         }
     }
-    #[cfg(not(target_os = "horizon"))]
+    #[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
     if let Some(home) = dirs::home_dir() {
         for separator in ['\\', '/'] {
             let path = home.to_string_lossy().replace(['\\', '/'], &separator.to_string());
@@ -139,7 +143,7 @@ pub fn report(level: Option<&str>, error: Option<&str>, elapsed: Option<std::tim
     report
 }
 
-#[cfg(not(any(target_os = "android", target_os = "horizon")))]
+#[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "emscripten")))]
 pub fn save_report(report: &str) -> std::io::Result<bool> {
     let Some(path) = rfd::FileDialog::new()
         .set_file_name("blotworx-report.txt")

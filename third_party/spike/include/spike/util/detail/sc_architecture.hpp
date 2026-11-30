@@ -29,8 +29,13 @@
 #define ES_IMPORT
 #elif defined(_MSC_VER)
 #define ES_PRAGMA(command) __pragma(command)
+#ifdef ES_STATIC
+#define ES_EXPORT
+#define ES_IMPORT
+#else
 #define ES_EXPORT __declspec(dllexport)
 #define ES_IMPORT __declspec(dllimport)
+#endif
 #endif
 
 #if defined(__cplusplus) || defined(c_plusplus)

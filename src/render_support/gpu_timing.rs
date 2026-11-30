@@ -68,6 +68,9 @@ impl Pool {
         gl: &'g glow::Context,
         owner: Arc<Mutex<RenderWork>>,
     ) -> Option<Interval<'g>> {
+        if cfg!(any(target_os = "android", target_os = "emscripten")) {
+            return None;
+        }
         self.poll(gl);
         if self.slots.is_empty() && self.error.is_none() {
             // Four diagnostic samples in flight, independent of game work.

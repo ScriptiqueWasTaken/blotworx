@@ -351,10 +351,10 @@ pub trait NavigatorBackend: Any {
     );
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 pub struct NullExecutor(futures::executor::LocalPool);
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 impl NullExecutor {
     pub fn new() -> Self {
         Self(futures::executor::LocalPool::new())
@@ -375,10 +375,10 @@ impl Default for NullExecutor {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 pub struct NullSpawner(futures::executor::LocalSpawner);
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
 impl NullSpawner {
     pub fn spawn_local(&self, future: OwnedFuture<(), Error>) {
         use futures::task::LocalSpawnExt;
@@ -390,10 +390,10 @@ impl NullSpawner {
     }
 }
 
-#[cfg(target_family = "wasm")]
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
 pub struct NullExecutor;
 
-#[cfg(target_family = "wasm")]
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
 impl NullExecutor {
     pub fn new() -> Self {
         Self
@@ -406,10 +406,10 @@ impl NullExecutor {
     pub fn run(&mut self) {}
 }
 
-#[cfg(target_family = "wasm")]
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
 pub struct NullSpawner;
 
-#[cfg(target_family = "wasm")]
+#[cfg(all(target_family = "wasm", target_os = "unknown"))]
 impl NullSpawner {
     pub fn spawn_local(&self, future: OwnedFuture<(), Error>) {
         wasm_bindgen_futures::spawn_local(async move {

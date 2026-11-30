@@ -293,6 +293,9 @@ fn server_loop(
     let mut tick: u32 = 0;
     let mut last_snapshot = Instant::now();
     let mut latest_world_sync: Option<(u32, u32, Vec<u8>)> = None;
+    let mut latest_lobby_config: Option<Vec<u8>> = None;
+    let mut latest_mode_sync: Option<(u8, Vec<u8>)> = None;
+    let mut player_characters: HashMap<u8, String> = HashMap::new();
     let mut buf = vec![0u8; 65536];
 
     let build_roster = |slots: &[Option<ServerSlot>; MAX_PLAYERS]| -> Vec<PlayerInfo> {
@@ -426,7 +429,7 @@ fn server_loop(
                     for msg in &chat_history {
                         transport.send_to(&from, &Packet::Chat(msg.clone()));
                     }
-                    // Immediately send latest authoritative world state to mid-level joiner if same level
+                    // Immediately send latest authoritative world state, lobby config, custom characters, and mode sync
                     if let Some((lh, sync_seq, ref payload)) = latest_world_sync {
                         if lh == level_hash(&host_level) {
                             transport.send_to(
@@ -438,6 +441,32 @@ fn server_loop(
                                 },
                             );
                         }
+                    }
+                    if let Some(ref cfg_bytes) = latest_lobby_config {
+                        transport.send_to(
+                            &from,
+                            &Packet::LobbyConfig {
+                                settings: cfg_bytes.clone(),
+                            },
+                        );
+                    }
+                    for (&pid, cid) in &player_characters {
+                        transport.send_to(
+                            &from,
+                            &Packet::CharacterSync {
+                                player_id: pid,
+                                character_id: cid.clone(),
+                            },
+                        );
+                    }
+                    if let Some((mode, ref payload)) = latest_mode_sync {
+                        transport.send_to(
+                            &from,
+                            &Packet::ModeSync {
+                                mode,
+                                payload: payload.clone(),
+                            },
+                        );
                     }
                     // Notify everyone of updated roster + system join message
                     transport.broadcast(
@@ -759,6 +788,55 @@ fn server_loop(
                     }
                 }
 
+                Packet::LobbyConfig { settings } => {
+                    let is_host = slots[0].as_ref().is_some_and(|s| s.addr == from);
+                    if !is_host {
+                        continue;
+                    }
+                    if let Some(Some(slot)) = slots.get_mut(0) {
+                        slot.last_seen = now;
+                    }
+                    latest_lobby_config = Some(settings.clone());
+                    transport.broadcast(&slots, &Packet::LobbyConfig { settings }, Some(0));
+                }
+
+                Packet::CharacterSync {
+                    player_id,
+                    character_id,
+                } => {
+                    let valid = slots
+                        .get(player_id as usize)
+                        .and_then(|s| s.as_ref())
+                        .is_some_and(|s| s.addr == from);
+                    if !valid {
+                        continue;
+                    }
+                    if let Some(Some(slot)) = slots.get_mut(player_id as usize) {
+                        slot.last_seen = now;
+                    }
+                    player_characters.insert(player_id, character_id.clone());
+                    transport.broadcast(
+                        &slots,
+                        &Packet::CharacterSync {
+                            player_id,
+                            character_id,
+                        },
+                        Some(player_id),
+                    );
+                }
+
+                Packet::ModeSync { mode, payload } => {
+                    let is_host = slots[0].as_ref().is_some_and(|s| s.addr == from);
+                    if !is_host {
+                        continue;
+                    }
+                    if let Some(Some(slot)) = slots.get_mut(0) {
+                        slot.last_seen = now;
+                    }
+                    latest_mode_sync = Some((mode, payload.clone()));
+                    transport.broadcast(&slots, &Packet::ModeSync { mode, payload }, Some(0));
+                }
+
                 Packet::Heartbeat { player_id } => {
                     if let Some(Some(slot)) = slots.get_mut(player_id as usize) {
                         if slot.addr == from {
@@ -907,6 +985,12 @@ pub enum ClientCmd {
         level: String,
         clean: bool,
     },
+    SendLobbyConfig(Vec<u8>),
+    SendCharacter(String),
+    SendModeSync {
+        mode: u8,
+        payload: Vec<u8>,
+    },
     Disconnect,
 }
 
@@ -946,6 +1030,15 @@ pub enum ClientEvent {
         player_id: u8,
         level: String,
         clean: bool,
+    },
+    LobbyConfig(Vec<u8>),
+    CharacterSync {
+        player_id: u8,
+        character_id: String,
+    },
+    ModeSync {
+        mode: u8,
+        payload: Vec<u8>,
     },
     Disconnected(String),
 }
@@ -1060,6 +1153,18 @@ impl NetClient {
         let _ = self
             .tx
             .send(ClientCmd::SendLevelTransitionReq { level, clean });
+    }
+
+    pub fn send_lobby_config(&self, settings: Vec<u8>) {
+        let _ = self.tx.send(ClientCmd::SendLobbyConfig(settings));
+    }
+
+    pub fn send_character(&self, character_id: String) {
+        let _ = self.tx.send(ClientCmd::SendCharacter(character_id));
+    }
+
+    pub fn send_mode_sync(&self, mode: u8, payload: Vec<u8>) {
+        let _ = self.tx.send(ClientCmd::SendModeSync { mode, payload });
     }
 
     pub fn poll_events(&self) -> Vec<ClientEvent> {
@@ -1221,6 +1326,28 @@ fn client_loop(
                         let _ = transport.send(&bytes);
                     }
                 }
+                ClientCmd::SendLobbyConfig(settings) => {
+                    if player_id == Some(0) {
+                        let bytes = Packet::LobbyConfig { settings }.encode();
+                        let _ = transport.send(&bytes);
+                    }
+                }
+                ClientCmd::SendCharacter(character_id) => {
+                    if let Some(id) = player_id {
+                        let bytes = Packet::CharacterSync {
+                            player_id: id,
+                            character_id,
+                        }
+                        .encode();
+                        let _ = transport.send(&bytes);
+                    }
+                }
+                ClientCmd::SendModeSync { mode, payload } => {
+                    if player_id == Some(0) {
+                        let bytes = Packet::ModeSync { mode, payload }.encode();
+                        let _ = transport.send(&bytes);
+                    }
+                }
             }
         }
 
@@ -1330,6 +1457,21 @@ fn client_loop(
                         clean,
                     });
                 }
+                Packet::LobbyConfig { settings } => {
+                    let _ = ev_tx.send(ClientEvent::LobbyConfig(settings));
+                }
+                Packet::CharacterSync {
+                    player_id,
+                    character_id,
+                } => {
+                    let _ = ev_tx.send(ClientEvent::CharacterSync {
+                        player_id,
+                        character_id,
+                    });
+                }
+                Packet::ModeSync { mode, payload } => {
+                    let _ = ev_tx.send(ClientEvent::ModeSync { mode, payload });
+                }
                 _ => {}
             }
         }
@@ -1388,6 +1530,7 @@ pub fn detect_lan_ip() -> String {
 /// Non-blocking public IP lookup for convenient LAN/direct invite sharing.
 pub fn spawn_public_ip_lookup() -> mpsc::Receiver<String> {
     let (tx, rx) = mpsc::channel();
+    #[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
     let _ = thread::Builder::new()
         .name("blotworx-ip-lookup".into())
         .spawn(move || {
@@ -1404,6 +1547,7 @@ pub fn spawn_public_ip_lookup() -> mpsc::Receiver<String> {
                 }
             }
         });
+    let _ = tx;
     rx
 }
 

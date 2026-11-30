@@ -1,305 +1,624 @@
 //! Blotworx Engine: native, read-only exploration of the original cooked level.
+#[cfg(target_os = "emscripten")]
+use crate::web_app::eframe;
 #[cfg(not(target_os = "horizon"))]
+#[path = "em2/em2.rs"]
 mod em2;
 #[cfg(target_os = "horizon")]
+#[path = "platform/horizon_3ds.rs"]
 pub(crate) mod horizon_3ds;
+#[path = "em2/em2_global_state.rs"]
 mod em2_global_state;
+#[path = "em2/em2_quest_path.rs"]
 mod em2_quest_path;
+#[path = "em2/em2_music.rs"]
 mod em2_music;
+#[path = "em2/em2_tex_anim.rs"]
 mod em2_tex_anim;
+#[path = "platform/compiled_level.rs"]
 mod compiled_level;
+#[path = "em2/em2_level_manager.rs"]
 mod em2_level_manager;
+#[path = "platform/sequence44.rs"]
 mod sequence44;
+#[path = "em2/em2_sequences.rs"]
 mod em2_sequences;
+#[path = "em2/em2_hud.rs"]
 mod em2_hud;
+#[path = "em2/em2_abilities.rs"]
 mod em2_abilities;
+#[path = "em2/em2_pickups.rs"]
+mod em2_pickups;
+#[path = "em2/em2_brush.rs"]
+mod em2_brush;
+#[path = "em2/em2_items.rs"]
+mod em2_items;
+#[path = "em2/em2_checkpoint.rs"]
+mod em2_checkpoint;
+#[path = "em2/em2_ability_disable.rs"]
 mod em2_ability_disable;
+#[path = "em2/em2_usable.rs"]
 mod em2_usable;
+#[path = "em2/em2_cutscene_input.rs"]
 mod em2_cutscene_input;
+#[path = "em2/em2_game_state_events.rs"]
 mod em2_game_state_events;
+#[path = "em2/em2_igc_control.rs"]
 mod em2_igc_control;
+#[path = "em2/em2_animation_events.rs"]
 mod em2_animation_events;
+#[path = "em2/em2_igc_animation.rs"]
 mod em2_igc_animation;
+#[path = "havok/split_animation.rs"]
 mod split_animation;
+#[path = "havok/streamed_animation_resources.rs"]
 mod streamed_animation_resources;
+#[path = "platform/igc.rs"]
 mod igc;
+#[path = "platform/igc_package.rs"]
 mod igc_package;
+#[path = "camera/camera_ar_filter.rs"]
 mod camera_ar_filter;
+#[path = "em2/em2_camera_reset.rs"]
 mod em2_camera_reset;
+#[path = "em2/em2_camera_hints.rs"]
 mod em2_camera_hints;
+#[path = "em2/em2_camera_focus.rs"]
 mod em2_camera_focus;
+#[path = "em2/em2_camera_yaw.rs"]
 mod em2_camera_yaw;
+#[path = "em2/em2_camera_pass.rs"]
 mod em2_camera_pass;
+#[path = "render/d3d9_shader.rs"]
 mod d3d9_shader;
+#[path = "render/d3d9_constants.rs"]
 mod d3d9_constants;
+#[path = "render/d3d9_effect.rs"]
 mod d3d9_effect;
+#[path = "render/d3d9_preshader.rs"]
 mod d3d9_preshader;
+#[path = "render/d3d9_sampler.rs"]
 mod d3d9_sampler;
+#[path = "render/d3d9_bindings.rs"]
 mod d3d9_bindings;
+#[path = "render/d3d9_state.rs"]
 mod d3d9_state;
+#[path = "render/d3d9_raster.rs"]
 mod d3d9_raster;
+#[path = "render/d3d9_sampling.rs"]
 mod d3d9_sampling;
+#[path = "render/d3d9_images.rs"]
 mod d3d9_images;
+#[path = "render/d3d9_material.rs"]
 mod d3d9_material;
+#[path = "render/d3d9_draw.rs"]
 mod d3d9_draw;
+#[path = "render/d3d9_predefined.rs"]
 mod d3d9_predefined;
+#[path = "render/d3d9_camera.rs"]
 mod d3d9_camera;
+#[path = "render/d3d9_attributes.rs"]
 mod d3d9_attributes;
+#[path = "render/d3d9_globals.rs"]
 mod d3d9_globals;
+#[path = "render/d3d9_light.rs"]
 mod d3d9_light;
+#[path = "render/d3d9_sh.rs"]
 mod d3d9_sh;
+#[path = "render/d3d9_sh_cache.rs"]
 mod d3d9_sh_cache;
+#[path = "render/d3d9_scene_lights.rs"]
 mod d3d9_scene_lights;
+#[path = "render/d3d9_sh_probe.rs"]
 mod d3d9_sh_probe;
+#[path = "render/d3d9_sh_query.rs"]
 mod d3d9_sh_query;
+#[path = "render/d3d9_sh_pool.rs"]
 mod d3d9_sh_pool;
+#[path = "render/d3d9_sh_worker.rs"]
 mod d3d9_sh_worker;
+#[path = "render/d3d9_sh_repository.rs"]
 mod d3d9_sh_repository;
+#[path = "render/d3d9_texture_effects.rs"]
 mod d3d9_texture_effects;
+#[path = "render/render_profiles.rs"]
 mod render_profiles;
+#[path = "render/render_profile_settings.rs"]
 mod render_profile_settings;
+#[path = "render/render_profile_interpolation.rs"]
 mod render_profile_interpolation;
+#[path = "render/d3d9_texture_transform.rs"]
 mod d3d9_texture_transform;
+#[path = "render/d3d9_gpu.rs"]
 mod d3d9_gpu;
+#[path = "render/d3d9_vertices.rs"]
 mod d3d9_vertices;
+#[path = "render/d3d9_translate.rs"]
 mod d3d9_translate;
+#[path = "physics/player_constraints.rs"]
 mod player_constraints;
+#[path = "em2/em2_camera_manager.rs"]
 mod em2_camera_manager;
+#[path = "em2/em2_follow_camera.rs"]
 mod em2_follow_camera;
+#[path = "platform/authored_motion.rs"]
 mod authored_motion;
+#[path = "em2/em2_cursor_camera.rs"]
 mod em2_cursor_camera;
 #[cfg(not(target_os = "horizon"))]
+#[path = "em2/em2_audio_player.rs"]
 mod em2_audio_player;
+#[path = "havok/animation_chunks.rs"]
 mod animation_chunks;
+#[path = "platform/igc_timeline.rs"]
 mod igc_timeline;
+#[path = "camera/gamebryo_camera.rs"]
 mod gamebryo_camera;
+#[path = "scene/usable_selection.rs"]
 mod usable_selection;
+#[path = "scene/usable_prompt.rs"]
 mod usable_prompt;
 #[cfg(not(target_os = "horizon"))]
+#[path = "platform/launcher.rs"]
+mod launcher;
+
+#[cfg(not(target_os = "horizon"))]
+#[path = "platform/disc_setup.rs"]
 mod disc_setup;
 #[cfg(not(target_os = "horizon"))]
 mod multiplayer;
+#[path = "platform/export_3ds.rs"]
 pub mod export_3ds;
+#[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
+#[path = "platform/export_gmod.rs"]
+pub mod export_gmod;
 #[cfg(not(target_os = "horizon"))]
+#[path = "platform/updater.rs"]
 mod updater;
+#[path = "em2/em2_player_tools.rs"]
 mod em2_player_tools;
+#[path = "em2/em2_children.rs"]
 mod em2_children;
+#[path = "em2/em2_spawns.rs"]
+mod em2_spawns;
+#[path = "em2/em2_child_pose.rs"]
 mod em2_child_pose;
+#[path = "em2/em2_script_pose.rs"]
+mod em2_script_pose;
+#[path = "em2/em2_patrol.rs"]
+mod em2_patrol;
+#[path = "em2/em2_timers.rs"]
+mod em2_timers;
+#[path = "em2/em2_attach_points.rs"]
 mod em2_attach_points;
+#[path = "em2/em2_float_property.rs"]
 mod em2_float_property;
+#[path = "em2/em2_audio.rs"]
 mod em2_audio;
+#[path = "audio/audio_codec.rs"]
 mod audio_codec;
+#[path = "audio/audio_source72.rs"]
 mod audio_source72;
+#[path = "audio/audio_node72.rs"]
 mod audio_node72;
+#[path = "audio/audio_post72.rs"]
 mod audio_post72;
+#[path = "em2/em2_entity_startup.rs"]
 mod em2_entity_startup;
+#[path = "render/model_body_binding.rs"]
 mod model_body_binding;
+#[path = "physics/havok_2012_geometry.rs"]
 mod havok_2012_geometry;
+#[path = "physics/havok_2012_motion.rs"]
 mod havok_2012_motion;
+#[path = "physics/havok_2012_body_properties.rs"]
 mod havok_2012_body_properties;
+#[path = "scene/scene_static_collision.rs"]
 mod scene_static_collision;
+#[path = "scene/scene_event_runtime.rs"]
 mod scene_event_runtime;
+#[path = "physics/player_source.rs"]
 mod player_source;
+#[path = "havok/character_runtime.rs"]
 mod character_runtime;
+#[path = "scene/scene_light_registry.rs"]
 mod scene_light_registry;
+#[path = "platform/options_menu.rs"]
 mod options_menu;
+#[path = "combat/ability_ownership.rs"]
 mod ability_ownership;
+#[path = "combat/ability_persistence.rs"]
 mod ability_persistence;
+#[path = "combat/ability_registry.rs"]
 mod ability_registry;
+#[path = "combat/ability_value.rs"]
 mod ability_value;
+#[path = "combat/action_event_dispatch.rs"]
 mod action_event_dispatch;
+#[path = "combat/action_event_queue.rs"]
 mod action_event_queue;
+#[path = "scene/trigger_plane_segment.rs"]
 mod trigger_plane_segment;
+#[path = "platform/native_float_conversion.rs"]
 mod native_float_conversion;
+#[path = "havok/actor_bone_query.rs"]
 mod actor_bone_query;
+#[path = "havok/actor_io.rs"]
 mod actor_io;
+#[path = "havok/actor_pose_compose.rs"]
 mod actor_pose_compose;
+#[path = "havok/actor_pose_storage.rs"]
 mod actor_pose_storage;
+#[path = "havok/actor_runtime.rs"]
 mod actor_runtime;
+#[path = "havok/actor_scripts.rs"]
 mod actor_scripts;
+#[path = "scene/entity_liveness.rs"]
 mod entity_liveness;
+#[path = "ai/ai_behavior_events.rs"]
 mod ai_behavior_events;
+#[path = "ai/ai_actor_pose.rs"]
 mod ai_actor_pose;
+#[path = "ai/ai_controller_input.rs"]
 mod ai_controller_input;
+#[path = "ai/ai_controller_speed.rs"]
 mod ai_controller_speed;
+#[path = "ai/ai_navigation.rs"]
 mod ai_navigation;
+#[path = "ai/ai_navigation_brain.rs"]
 mod ai_navigation_brain;
+#[path = "ai/ai_navigation_brain_binding.rs"]
 mod ai_navigation_brain_binding;
+#[path = "ai/ai_navigation_brain_resources.rs"]
 mod ai_navigation_brain_resources;
+#[path = "ai/ai_navigation_region_cache.rs"]
 mod ai_navigation_region_cache;
+#[path = "ai/ai_navigation_region_world.rs"]
 mod ai_navigation_region_world;
+#[path = "ai/ai_navigation_refresh.rs"]
 mod ai_navigation_refresh;
+#[path = "ai/ai_navigation_refresh_sources.rs"]
 mod ai_navigation_refresh_sources;
+#[path = "ai/ai_navigation_brain_base.rs"]
 mod ai_navigation_brain_base;
+#[path = "ai/ai_navigation_factory.rs"]
 mod ai_navigation_factory;
+#[path = "ai/ai_navigation_factory_pool.rs"]
 mod ai_navigation_factory_pool;
+#[path = "ai/ai_navigation_action.rs"]
 mod ai_navigation_action;
+#[path = "ai/ai_navigation_action_world.rs"]
 mod ai_navigation_action_world;
+#[path = "ai/ai_navigation_construction.rs"]
 mod ai_navigation_construction;
+#[path = "ai/ai_navigation_entity_base.rs"]
 mod ai_navigation_entity_base;
+#[path = "ai/ai_navigation_entity.rs"]
 mod ai_navigation_entity;
+#[path = "ai/ai_navigation_outline.rs"]
 mod ai_navigation_outline;
+#[path = "ai/ai_navigation_entity_world.rs"]
 mod ai_navigation_entity_world;
+#[path = "ai/ai_navigation_entity_init.rs"]
 mod ai_navigation_entity_init;
+#[path = "ai/ai_navigation_definitions.rs"]
 mod ai_navigation_definitions;
+#[path = "ai/ai_navigation_resolver.rs"]
 mod ai_navigation_resolver;
+#[path = "ai/ai_biped_catalog.rs"]
 mod ai_biped_catalog;
+#[path = "ai/ai_biped_catalog_world.rs"]
 mod ai_biped_catalog_world;
+#[path = "ai/ai_pathfinder_constructor.rs"]
 mod ai_pathfinder_constructor;
+#[path = "ai/ai_pathfinder_reset.rs"]
 mod ai_pathfinder_reset;
+#[path = "ai/ai_pathfinder_reset_binding.rs"]
 mod ai_pathfinder_reset_binding;
+#[path = "ai/ai_pathfinder_initialization.rs"]
 mod ai_pathfinder_initialization;
+#[path = "ai/ai_navigation_service_factory.rs"]
 mod ai_navigation_service_factory;
+#[path = "ai/ai_navigation_agent_factory.rs"]
 mod ai_navigation_agent_factory;
+#[path = "ai/ai_navigation_service_init.rs"]
 mod ai_navigation_service_init;
+#[path = "ai/ai_pathfinder_attributes.rs"]
 mod ai_pathfinder_attributes;
+#[path = "ai/ai_pathfinder_modifiers.rs"]
 mod ai_pathfinder_modifiers;
+#[path = "ai/ai_goto_gap.rs"]
 mod ai_goto_gap;
+#[path = "ai/ai_goto_cost.rs"]
 mod ai_goto_cost;
+#[path = "ai/ai_goto_cones.rs"]
 mod ai_goto_cones;
+#[path = "ai/ai_goto_refresh.rs"]
 mod ai_goto_refresh;
+#[path = "ai/ai_goto_refresh_profiles.rs"]
 mod ai_goto_refresh_profiles;
+#[path = "ai/ai_entity_profile_query.rs"]
 mod ai_entity_profile_query;
+#[path = "ai/ai_source_point.rs"]
 mod ai_source_point;
+#[path = "ai/ai_graph_connection.rs"]
 mod ai_graph_connection;
+#[path = "ai/ai_graph_payload.rs"]
 mod ai_graph_payload;
+#[path = "ai/ai_graph_loaded_buffer.rs"]
 mod ai_graph_loaded_buffer;
+#[path = "ai/ai_graph_loaded_group.rs"]
 mod ai_graph_loaded_group;
+#[path = "ai/ai_graph_connection_binding.rs"]
 mod ai_graph_connection_binding;
+#[path = "ai/ai_goto_cost_native_graph.rs"]
 mod ai_goto_cost_native_graph;
+#[path = "ai/ai_goto_cost_binding.rs"]
 mod ai_goto_cost_binding;
+#[path = "ai/ai_refine_goal.rs"]
 mod ai_refine_goal;
+#[path = "ai/ai_refine_projection.rs"]
 mod ai_refine_projection;
+#[path = "ai/ai_refine_entry.rs"]
 mod ai_refine_entry;
+#[path = "ai/ai_goto_gap_attributes.rs"]
 mod ai_goto_gap_attributes;
+#[path = "ai/ai_goto_gap_setup.rs"]
 mod ai_goto_gap_setup;
+#[path = "ai/ai_gap_manager.rs"]
 mod ai_gap_manager;
+#[path = "ai/ai_gap_compute.rs"]
 mod ai_gap_compute;
+#[path = "ai/ai_navigation_modifier_init.rs"]
 mod ai_navigation_modifier_init;
+#[path = "ai/ai_navigation_attribute_query.rs"]
 mod ai_navigation_attribute_query;
+#[path = "ai/ai_runtime_mesh.rs"]
 mod ai_runtime_mesh;
+#[path = "ai/ai_mesh_provider.rs"]
 mod ai_mesh_provider;
+#[path = "ai/ai_graph_finalize.rs"]
 mod ai_graph_finalize;
+#[path = "ai/ai_graph_finalize_lifecycle.rs"]
 mod ai_graph_finalize_lifecycle;
+#[path = "ai/ai_traversal_registration.rs"]
 mod ai_traversal_registration;
+#[path = "ai/ai_traversal_policy_release.rs"]
 mod ai_traversal_policy_release;
+#[path = "ai/ai_navigation_world_registration.rs"]
 mod ai_navigation_world_registration;
+#[path = "ai/ai_navigation_world_owned.rs"]
 mod ai_navigation_world_owned;
+#[path = "ai/ai_navigation_profile_lifecycle.rs"]
 mod ai_navigation_profile_lifecycle;
+#[path = "ai/ai_navigation_brain_lifecycle.rs"]
 mod ai_navigation_brain_lifecycle;
+#[path = "ai/ai_pathfinder_world_lifecycle.rs"]
 mod ai_pathfinder_world_lifecycle;
+#[path = "ai/ai_traversal_world_callbacks.rs"]
 mod ai_traversal_world_callbacks;
+#[path = "ai/ai_registry.rs"]
 mod ai_registry;
+#[path = "ai/ai_selection.rs"]
 mod ai_selection;
+#[path = "ai/ai_brain_update.rs"]
 mod ai_brain_update;
+#[path = "ai/ai_stand_idle.rs"]
 mod ai_stand_idle;
+#[path = "ai/ai_stand_idle_world.rs"]
 mod ai_stand_idle_world;
+#[path = "ai/ai_patrol.rs"]
 mod ai_patrol;
+#[path = "ai/ai_patrol_world.rs"]
 mod ai_patrol_world;
+#[path = "ai/ai_patrol_route.rs"]
 mod ai_patrol_route;
+#[path = "ai/ai_patrol_route_world.rs"]
 mod ai_patrol_route_world;
+#[path = "physics/motion_turn_rates.rs"]
 mod motion_turn_rates;
+#[path = "physics/motion_turn_rates_world.rs"]
 mod motion_turn_rates_world;
+#[path = "ai/ai_conversation.rs"]
 mod ai_conversation;
+#[path = "ai/ai_conversation_world.rs"]
 mod ai_conversation_world;
+#[path = "ai/ai_attributes.rs"]
 mod ai_attributes;
+#[path = "ai/ai_animation_wait.rs"]
 mod ai_animation_wait;
+#[path = "ai/ai_animation_wait_world.rs"]
 mod ai_animation_wait_world;
+#[path = "ai/ai_scripted_move.rs"]
 mod ai_scripted_move;
+#[path = "ai/ai_task_runtime.rs"]
 mod ai_task_runtime;
+#[path = "ai/ai_task_update_world.rs"]
 mod ai_task_update_world;
+#[path = "ai/ai_task_world.rs"]
 mod ai_task_world;
+#[path = "ai/ai_turn_task.rs"]
 mod ai_turn_task;
+#[path = "ai/ai_move_task.rs"]
 mod ai_move_task;
+#[path = "ai/ai_agent_profiles.rs"]
 mod ai_agent_profiles;
+#[path = "ai/ai_agent_base.rs"]
 mod ai_agent_base;
+#[path = "ai/ai_agent_action_init.rs"]
 mod ai_agent_action_init;
+#[path = "ai/ai_agent_actions.rs"]
 mod ai_agent_actions;
+#[path = "ai/ai_agent_definition_binding.rs"]
 mod ai_agent_definition_binding;
+#[path = "ai/ai_path_agent.rs"]
 mod ai_path_agent;
+#[path = "ai/ai_path_agent_binding.rs"]
 mod ai_path_agent_binding;
+#[path = "ai/ai_agent_path.rs"]
 mod ai_agent_path;
+#[path = "ai/ai_agent_path_runtime.rs"]
 mod ai_agent_path_runtime;
+#[path = "ai/ai_agent_path_request.rs"]
 mod ai_agent_path_request;
+#[path = "ai/ai_agent_path_initialize.rs"]
 mod ai_agent_path_initialize;
+#[path = "ai/ai_pathfinder_binding.rs"]
 mod ai_pathfinder_binding;
+#[path = "ai/ai_traversal_registry.rs"]
 mod ai_traversal_registry;
+#[path = "ai/ai_traversal_instances.rs"]
 mod ai_traversal_instances;
+#[path = "ai/ai_traversal_manager.rs"]
 mod ai_traversal_manager;
+#[path = "ai/ai_task_manager.rs"]
 mod ai_task_manager;
+#[path = "ai/ai_task_frame.rs"]
 mod ai_task_frame;
+#[path = "ai/ai_task_startup.rs"]
 mod ai_task_startup;
+#[path = "ai/ai_task_clock.rs"]
 mod ai_task_clock;
+#[path = "ai/ai_task_context_world.rs"]
 mod ai_task_context_world;
+#[path = "ai/ai_traversal_acquisition.rs"]
 mod ai_traversal_acquisition;
+#[path = "ai/ai_traversal_release.rs"]
 mod ai_traversal_release;
+#[path = "ai/ai_goto_agent.rs"]
 mod ai_goto_agent;
+#[path = "ai/ai_path_agent_attributes.rs"]
 mod ai_path_agent_attributes;
+#[path = "ai/ai_path_agent_attribute_binding.rs"]
 mod ai_path_agent_attribute_binding;
+#[path = "ai/ai_flee_agent.rs"]
 mod ai_flee_agent;
+#[path = "ai/ai_flee_binding.rs"]
 mod ai_flee_binding;
+#[path = "ai/ai_flee_attributes.rs"]
 mod ai_flee_attributes;
+#[path = "ai/ai_flee_definition_binding.rs"]
 mod ai_flee_definition_binding;
+#[path = "ai/ai_goto_configuration.rs"]
 mod ai_goto_configuration;
+#[path = "ai/ai_goto_traversal.rs"]
 mod ai_goto_traversal;
+#[path = "ai/ai_wander_traversal.rs"]
 mod ai_wander_traversal;
+#[path = "ai/ai_goto_initialization.rs"]
 mod ai_goto_initialization;
+#[path = "ai/ai_flat_handle_strategy.rs"]
 mod ai_flat_handle_strategy;
+#[path = "ai/ai_graph_handles.rs"]
 mod ai_graph_handles;
+#[path = "ai/ai_astar_memory.rs"]
 mod ai_astar_memory;
+#[path = "ai/ai_astar_reset.rs"]
 mod ai_astar_reset;
+#[path = "ai/ai_graph_points.rs"]
 mod ai_graph_points;
+#[path = "ai/ai_graph_queries.rs"]
 mod ai_graph_queries;
+#[path = "ai/ai_astar_graph_services.rs"]
 mod ai_astar_graph_services;
+#[path = "ai/ai_graph_normalization.rs"]
 mod ai_graph_normalization;
+#[path = "ai/ai_graph_resource_group.rs"]
 mod ai_graph_resource_group;
+#[path = "ai/ai_graph_buffers.rs"]
 mod ai_graph_buffers;
+#[path = "ai/ai_graph_loading.rs"]
 mod ai_graph_loading;
+#[path = "combat/ammo.rs"]
 mod ammo;
+#[path = "havok/animation_attributes.rs"]
 mod animation_attributes;
+#[path = "havok/animation_event_queue.rs"]
 mod animation_event_queue;
+#[path = "havok/animation_events.rs"]
 mod animation_events;
+#[path = "havok/animation_float.rs"]
 mod animation_float;
+#[path = "havok/animation_metadata.rs"]
 mod animation_metadata;
+#[path = "havok/animation_resources.rs"]
 mod animation_resources;
+#[path = "havok/animation_sync.rs"]
 mod animation_sync;
+#[path = "havok/animation_variables.rs"]
 mod animation_variables;
+#[path = "scene/assets.rs"]
 mod assets;
+#[path = "platform/attachment_direction.rs"]
 mod attachment_direction;
+#[path = "havok/attachment_modifier.rs"]
 mod attachment_modifier;
+#[path = "platform/attachment_node_lookup.rs"]
 mod attachment_node_lookup;
+#[path = "platform/attachment_pose.rs"]
 mod attachment_pose;
+#[path = "platform/attachment_publish.rs"]
 mod attachment_publish;
+#[path = "audio/audio_attenuation_resources.rs"]
 mod audio_attenuation_resources;
+#[path = "audio/audio_bank.rs"]
 mod audio_bank;
+#[path = "audio/audio_bank_framing.rs"]
 mod audio_bank_framing;
+#[path = "audio/audio_consumer.rs"]
 mod audio_consumer;
+#[path = "audio/audio_control.rs"]
 mod audio_control;
+#[path = "audio/audio_conversion.rs"]
 mod audio_conversion;
+#[path = "audio/audio_distance.rs"]
 mod audio_distance;
+#[path = "audio/audio_dsp.rs"]
 mod audio_dsp;
+#[path = "audio/audio_filter.rs"]
 mod audio_filter;
+#[path = "audio/audio_graph.rs"]
 mod audio_graph;
+#[path = "audio/audio_spatial.rs"]
 mod audio_spatial;
+#[path = "audio/audio_limits.rs"]
 mod audio_limits;
+#[path = "audio/audio_loop.rs"]
 mod audio_loop;
+#[path = "audio/audio_sis.rs"]
 mod audio_sis;
+#[path = "audio/audio_file.rs"]
 mod audio_file;
+#[path = "audio/audio_signal.rs"]
 mod audio_signal;
+#[path = "audio/audio_events.rs"]
 mod audio_events;
+#[path = "audio/audio_execution.rs"]
 mod audio_execution;
+#[path = "audio/audio_ingress.rs"]
 mod audio_ingress;
+#[path = "audio/audio_listener.rs"]
 mod audio_listener;
+#[path = "audio/audio_nodes.rs"]
 mod audio_nodes;
+#[path = "audio/audio_output.rs"]
 mod audio_output;
 #[cfg(target_os = "android")]
+#[path = "platform/android_pcm.rs"]
 mod android_pcm;
+#[path = "audio/audio_panner.rs"]
 mod audio_panner;
+#[path = "audio/audio_play_action.rs"]
 mod audio_play_action;
+#[path = "audio/audio_playback.rs"]
 mod audio_playback;
+#[path = "audio/audio_parameters.rs"]
 mod audio_parameters;
+#[path = "audio/audio_mute_mix.rs"]
 mod audio_mute_mix;
+#[path = "audio/audio_music.rs"]
 mod audio_music;
+#[path = "audio/audio_music_state.rs"]
 mod audio_music_state;
 #[cfg(debug_assertions)]
 pub fn validate_music() -> anyhow::Result<()> { audio_music::validate() }
@@ -307,469 +626,913 @@ pub fn validate_music() -> anyhow::Result<()> { audio_music::validate() }
 pub fn validate_pause_menu() -> anyhow::Result<()> { ui_movie::validate_pause_menu() }
 #[cfg(debug_assertions)]
 pub fn validate_audio_mutes()->anyhow::Result<()> {audio_playback::validate_mutes()}
+#[path = "audio/audio_playing.rs"]
 mod audio_playing;
+#[path = "audio/audio_position_backend.rs"]
 mod audio_position_backend;
+#[path = "audio/audio_position_paths.rs"]
 mod audio_position_paths;
+#[path = "audio/audio_position_state.rs"]
 mod audio_position_state;
+#[path = "audio/audio_radius.rs"]
 mod audio_radius;
+#[path = "audio/audio_schedule.rs"]
 mod audio_schedule;
+#[path = "audio/audio_sound.rs"]
 mod audio_sound;
+#[path = "audio/audio_switch.rs"]
 mod audio_switch;
+#[path = "audio/audio_transition.rs"]
 mod audio_transition;
+#[path = "audio/audio_voice_bindings.rs"]
 mod audio_voice_bindings;
+#[path = "audio/audio_voice_create.rs"]
 mod audio_voice_create;
+#[path = "audio/audio_voice_init.rs"]
 mod audio_voice_init;
+#[path = "audio/audio_voice_position.rs"]
 mod audio_voice_position;
+#[path = "audio/audio_voice_rtpc.rs"]
 mod audio_voice_rtpc;
+#[path = "audio/audio_voice_term.rs"]
 mod audio_voice_term;
+#[path = "havok/authored_havok.rs"]
 mod authored_havok;
+#[path = "havok/authored_preview.rs"]
 mod authored_preview;
+#[path = "havok/behavior.rs"]
 mod behavior;
+#[path = "havok/behavior_expression.rs"]
 mod behavior_expression;
+#[path = "havok/behavior_state.rs"]
 mod behavior_state;
+#[path = "havok/blender.rs"]
 mod blender;
+#[path = "physics/body_activation.rs"]
 mod body_activation;
+#[path = "physics/body_agents.rs"]
 mod body_agents;
+#[path = "physics/body_filter.rs"]
 mod body_filter;
+#[path = "physics/body_group_assignment.rs"]
 mod body_group_assignment;
+#[path = "physics/body_group_pair.rs"]
 mod body_group_pair;
+#[path = "physics/body_info.rs"]
 mod body_info;
+#[path = "physics/body_initialization.rs"]
 mod body_initialization;
+#[path = "physics/body_listeners.rs"]
 mod body_listeners;
+#[path = "physics/body_material.rs"]
 mod body_material;
+#[path = "physics/body_mass_properties.rs"]
 mod body_mass_properties;
+#[path = "physics/body_motion.rs"]
 mod body_motion;
+#[path = "physics/body_properties.rs"]
 mod body_properties;
+#[path = "physics/body_quality.rs"]
 mod body_quality;
+#[path = "physics/body_scene_context.rs"]
 mod body_scene_context;
+#[path = "platform/brush.rs"]
 mod brush;
+#[path = "render/brush_assets.rs"]
 mod brush_assets;
+#[path = "render/brush_particles.rs"]
 mod brush_particles;
+#[path = "render/brush_preview.rs"]
 mod brush_preview;
+#[path = "render/brush_render.rs"]
 mod brush_render;
+#[path = "render/brush_runtime.rs"]
 mod brush_runtime;
+#[path = "camera/camera_attributes.rs"]
 mod camera_attributes;
+#[path = "camera/camera_overrides.rs"]
 mod camera_overrides;
+#[path = "em2/em2_camera_data.rs"]
 mod em2_camera_data;
+#[path = "em2/em2_camera_profiles.rs"]
 mod em2_camera_profiles;
+#[path = "render/pc_float.rs"]
 mod pc_float;
+#[path = "em2/em2_camera_tracking.rs"]
 mod em2_camera_tracking;
+#[path = "em2/em2_camera_visibility.rs"]
 mod em2_camera_visibility;
+#[path = "camera/camera_auto_level.rs"]
 mod camera_auto_level;
+#[path = "camera/camera_automatic_mode.rs"]
 mod camera_automatic_mode;
+#[path = "camera/camera_base.rs"]
 mod camera_base;
+#[path = "camera/camera_catalog.rs"]
 mod camera_catalog;
+#[path = "camera/camera_clear.rs"]
 mod camera_clear;
+#[path = "camera/camera_collision.rs"]
 mod camera_collision;
+#[path = "camera/camera_collision_box3d.rs"]
 mod camera_collision_box3d;
+#[path = "camera/camera_constructor.rs"]
 mod camera_constructor;
+#[path = "camera/camera_defaults.rs"]
 mod camera_defaults;
+#[path = "camera/camera_desired_polar.rs"]
 mod camera_desired_polar;
+#[path = "camera/camera_desired_yaw.rs"]
 mod camera_desired_yaw;
+#[path = "camera/camera_distance.rs"]
 mod camera_distance;
+#[path = "camera/camera_feedback.rs"]
 mod camera_feedback;
+#[path = "camera/camera_feedback_world.rs"]
 mod camera_feedback_world;
+#[path = "camera/camera_focus.rs"]
 mod camera_focus;
+#[path = "camera/camera_generator_input.rs"]
 mod camera_generator_input;
+#[path = "camera/camera_generator_target.rs"]
 mod camera_generator_target;
+#[path = "camera/camera_generator_timing.rs"]
 mod camera_generator_timing;
+#[path = "camera/camera_jump_pitch.rs"]
 mod camera_jump_pitch;
+#[path = "camera/camera_lens.rs"]
 mod camera_lens;
+#[path = "camera/camera_lookthrough.rs"]
 mod camera_lookthrough;
+#[path = "camera/camera_orientation.rs"]
 mod camera_orientation;
+#[path = "camera/camera_output.rs"]
 mod camera_output;
+#[path = "camera/camera_pipeline.rs"]
 mod camera_pipeline;
+#[path = "physics/side_scroller.rs"]
 mod side_scroller;
+#[path = "physics/contact_stimuli.rs"]
 mod contact_stimuli;
+#[path = "camera/camera_pitch.rs"]
 mod camera_pitch;
+#[path = "camera/camera_placement.rs"]
 mod camera_placement;
+#[path = "camera/camera_placement_pass.rs"]
 mod camera_placement_pass;
+#[path = "camera/camera_polar_prepare.rs"]
 mod camera_polar_prepare;
+#[path = "camera/camera_profile_selection.rs"]
 mod camera_profile_selection;
+#[path = "camera/camera_profiles.rs"]
 mod camera_profiles;
+#[path = "camera/camera_projection.rs"]
 mod camera_projection;
+#[path = "camera/camera_reset.rs"]
 mod camera_reset;
+#[path = "camera/camera_screen_steer.rs"]
 mod camera_screen_steer;
+#[path = "camera/camera_seed.rs"]
 mod camera_seed;
+#[path = "camera/camera_target.rs"]
 mod camera_target;
+#[path = "camera/camera_transition.rs"]
 mod camera_transition;
+#[path = "camera/camera_wrapper.rs"]
 mod camera_wrapper;
+#[path = "camera/camera_yaw_control.rs"]
 mod camera_yaw_control;
+#[path = "camera/camera_yaw_pass.rs"]
 mod camera_yaw_pass;
+#[path = "platform/cast_contacts.rs"]
 mod cast_contacts;
+#[path = "ai/ai_agent_motion.rs"]
 mod ai_agent_motion;
+#[path = "ai/ai_agent_motion_world.rs"]
 mod ai_agent_motion_world;
+#[path = "ai/ai_controller_navigation.rs"]
 mod ai_controller_navigation;
+#[path = "ai/ai_controller_navigation_world.rs"]
 mod ai_controller_navigation_world;
+#[path = "ai/ai_controller_navigation_factory.rs"]
 mod ai_controller_navigation_factory;
+#[path = "ai/ai_navigation_owned_factory.rs"]
 mod ai_navigation_owned_factory;
+#[path = "ai/ai_navigation_children_init.rs"]
 mod ai_navigation_children_init;
+#[path = "ai/ai_pathfinder_definition_binding.rs"]
 mod ai_pathfinder_definition_binding;
+#[path = "ai/ai_definition_strings.rs"]
 mod ai_definition_strings;
+#[path = "ai/ai_goto_gap_definition_binding.rs"]
 mod ai_goto_gap_definition_binding;
+#[path = "ai/ai_pathfinder_modifier_factory.rs"]
 mod ai_pathfinder_modifier_factory;
+#[path = "ai/ai_pathfinder_concrete_modifiers.rs"]
 mod ai_pathfinder_concrete_modifiers;
+#[path = "ai/ai_predict_move.rs"]
 mod ai_predict_move;
+#[path = "ai/ai_node_candidate.rs"]
 mod ai_node_candidate;
+#[path = "ai/ai_node_reached.rs"]
 mod ai_node_reached;
+#[path = "platform/native_direction.rs"]
 mod native_direction;
+#[path = "ai/ai_steering.rs"]
 mod ai_steering;
+#[path = "ai/ai_compute_target.rs"]
 mod ai_compute_target;
+#[path = "ai/ai_nearest_search.rs"]
 mod ai_nearest_search;
+#[path = "ai/ai_node_collection.rs"]
 mod ai_node_collection;
+#[path = "ai/ai_node_collection_binding.rs"]
 mod ai_node_collection_binding;
+#[path = "ai/ai_find_nodes.rs"]
 mod ai_find_nodes;
+#[path = "ai/ai_find_nodes_definition.rs"]
 mod ai_find_nodes_definition;
 #[cfg(test)]
+#[path = "ai/ai_find_nodes_composed_tests.rs"]
 mod ai_find_nodes_composed_tests;
+#[path = "ai/ai_compute_target_definition.rs"]
 mod ai_compute_target_definition;
+#[path = "platform/native_segment_intersection.rs"]
 mod native_segment_intersection;
+#[path = "ai/ai_steering_binding.rs"]
 mod ai_steering_binding;
+#[path = "ai/ai_steering_definition.rs"]
 mod ai_steering_definition;
+#[path = "ai/ai_edge_awareness.rs"]
 mod ai_edge_awareness;
+#[path = "ai/ai_edge_awareness_binding.rs"]
 mod ai_edge_awareness_binding;
+#[path = "ai/ai_node_candidate_definition.rs"]
 mod ai_node_candidate_definition;
+#[path = "ai/ai_predict_move_definition.rs"]
 mod ai_predict_move_definition;
+#[path = "ai/ai_predict_move_binding.rs"]
 mod ai_predict_move_binding;
+#[path = "ai/ai_navigation_owner_queries.rs"]
 mod ai_navigation_owner_queries;
+#[path = "ai/ai_goal_detection.rs"]
 mod ai_goal_detection;
+#[path = "ai/ai_pathfinder_can_go.rs"]
 mod ai_pathfinder_can_go;
+#[path = "ai/ai_goal_pathfinder_binding.rs"]
 mod ai_goal_pathfinder_binding;
+#[path = "ai/ai_lpf_module.rs"]
 mod ai_lpf_module;
+#[path = "ai/ai_lpf_context.rs"]
 mod ai_lpf_context;
+#[path = "platform/native_text_number.rs"]
 mod native_text_number;
+#[path = "ai/ai_lpf_definition_binding.rs"]
 mod ai_lpf_definition_binding;
+#[path = "scene/entity_visibility.rs"]
 mod entity_visibility;
+#[path = "scene/entity_visibility_world.rs"]
 mod entity_visibility_world;
+#[path = "physics/character_body_info.rs"]
 mod character_body_info;
+#[path = "physics/character_contact_response.rs"]
 mod character_contact_response;
+#[path = "physics/character_contacts.rs"]
 mod character_contacts;
+#[path = "physics/character_hull.rs"]
 mod character_hull;
+#[path = "physics/character_physics.rs"]
 mod character_physics;
+#[path = "havok/character_runtime_storage.rs"]
 mod character_runtime_storage;
+#[path = "scene/checkpoint.rs"]
 mod checkpoint;
+#[path = "scene/checkpoint_metadata.rs"]
 mod checkpoint_metadata;
+#[path = "scene/checkpoint_time.rs"]
 mod checkpoint_time;
+#[path = "platform/child_entities.rs"]
 mod child_entities;
+#[path = "platform/child_templates.rs"]
 mod child_templates;
+#[path = "havok/clip_instance.rs"]
 mod clip_instance;
+#[path = "havok/clip_preview.rs"]
 mod clip_preview;
+#[path = "havok/clip_runtime.rs"]
 mod clip_runtime;
+#[path = "scene/collectibles.rs"]
 mod collectibles;
+#[path = "platform/collidable_owner.rs"]
 mod collidable_owner;
+#[path = "physics/collision.rs"]
 mod collision;
+#[path = "scene/component_control.rs"]
 mod component_control;
+#[path = "scene/component_events.rs"]
 mod component_events;
+#[path = "scene/component_names.rs"]
 mod component_names;
+#[path = "platform/context_stack.rs"]
 mod context_stack;
+#[path = "platform/controller.rs"]
 mod controller;
+#[path = "platform/controller_animation.rs"]
 mod controller_animation;
+#[path = "platform/controller_feedback.rs"]
 mod controller_feedback;
 #[cfg(debug_assertions)]
 pub fn validate_animation_payloads()->anyhow::Result<()> {controller_feedback::validate_payloads()}
 #[cfg(all(debug_assertions,feature="blotworx-ui-render"))]
 pub fn validate_animation_audio()->anyhow::Result<()> {audio_playback::validate_animation_audio()}
+#[path = "scene/script_feedback.rs"]
 mod script_feedback;
+#[path = "platform/controller_ground.rs"]
 mod controller_ground;
+#[path = "platform/controller_lifecycle.rs"]
 mod controller_lifecycle;
+#[path = "platform/cursor.rs"]
 mod cursor;
+#[path = "platform/cursor_runtime.rs"]
 mod cursor_runtime;
+#[path = "scene/cutscene_actions.rs"]
 mod cutscene_actions;
+#[path = "scene/cutscene_input.rs"]
 mod cutscene_input;
+#[path = "platform/debug_font.rs"]
 mod debug_font;
+#[path = "ui/debug_view.rs"]
 mod debug_view;
+#[path = "render/decal.rs"]
 mod decal;
+#[path = "render/decal_geometry.rs"]
 mod decal_geometry;
+#[path = "render/decal_material.rs"]
 mod decal_material;
+#[path = "render/decal_preview.rs"]
 mod decal_preview;
+#[path = "render/decal_queue.rs"]
 mod decal_queue;
+#[path = "render/decal_targets.rs"]
 mod decal_targets;
-mod demo_ai;
+#[path = "ai/combat_ai_runtime.rs"]
+mod combat_ai_runtime;
+#[path = "ai/enemy_armor.rs"]
 mod enemy_armor;
-mod boss_ai;
+#[path = "ai/boss_controllers.rs"]
+mod boss_controllers;
+#[path = "ai/ai_projectiles.rs"]
 mod ai_projectiles;
-mod demo_npc_behaviors;
-mod demo_counter;
-mod demo_gameplay;
-mod demo_scene;
-mod demo_story;
+#[path = "ai/npc_behavior_runtime.rs"]
+mod npc_behavior_runtime;
+#[path = "combat/counter_runtime.rs"]
+mod counter_runtime;
+#[path = "physics/spline_follower_runtime.rs"]
+mod spline_follower_runtime;
+#[path = "scene/level_stream_runtime.rs"]
+mod level_stream_runtime;
+#[path = "scene/story_runtime.rs"]
+mod story_runtime;
+#[path = "ui/dialogue_selection.rs"]
 mod dialogue_selection;
-mod demo_triggers;
+#[path = "scene/trigger_runtime.rs"]
+mod trigger_runtime;
+#[path = "physics/dynamic_reward.rs"]
 mod dynamic_reward;
+#[path = "physics/dynamic_body.rs"]
 mod dynamic_body;
 #[cfg(debug_assertions)]
 pub fn validate_dbc_courtyard_armor() -> anyhow::Result<()> {
     dynamic_runtime::validate_dbc_courtyard_armor()
 }
+#[path = "physics/dynamic_runtime.rs"]
 mod dynamic_runtime;
 #[cfg(debug_assertions)]
 pub fn validate_dbc_hall_door() -> anyhow::Result<()> { dynamic_runtime::validate_dbc_hall_door() }
 #[cfg(debug_assertions)]
 pub fn validate_dbc_arm_trigger() -> anyhow::Result<()> {
-    demo_triggers::validate_dbc_arm_trigger()
+    trigger_runtime::validate_dbc_arm_trigger()
 }
+#[path = "havok/ears.rs"]
 mod ears;
+#[path = "render/effect_runtime.rs"]
 mod effect_runtime;
+#[path = "render/effect_visibility.rs"]
 mod effect_visibility;
+#[path = "render/emitter_control.rs"]
 mod emitter_control;
+#[path = "scene/entity_cleanup.rs"]
 mod entity_cleanup;
+#[path = "scene/entity_component_lookup.rs"]
 mod entity_component_lookup;
+#[path = "scene/entity_events.rs"]
 mod entity_events;
+#[path = "scene/entity_handle_lookup.rs"]
 mod entity_handle_lookup;
+#[path = "scene/entity_handle_registration.rs"]
 mod entity_handle_registration;
+#[path = "scene/entity_handle_runtime.rs"]
 mod entity_handle_runtime;
+#[path = "scene/entity_resource_lifecycle.rs"]
 mod entity_resource_lifecycle;
+#[path = "scene/scene_group_registry.rs"]
 mod scene_group_registry;
+#[path = "scene/scene_key.rs"]
 mod scene_key;
+#[path = "scene/entity_pose_copy.rs"]
 mod entity_pose_copy;
+#[path = "scene/entity_property.rs"]
 mod entity_property;
+#[path = "platform/parenting.rs"]
 mod parenting;
+#[path = "scene/entity_registry.rs"]
 mod entity_registry;
+#[path = "scene/entity_relocation.rs"]
 mod entity_relocation;
+#[path = "scene/entity_status.rs"]
 mod entity_status;
+#[path = "scene/entity_tracker.rs"]
 mod entity_tracker;
+#[path = "platform/expression.rs"]
 mod expression;
+#[path = "platform/expression_instances.rs"]
 mod expression_instances;
+#[path = "scene/extras.rs"]
 mod extras;
+#[path = "platform/frame_clock.rs"]
 mod frame_clock;
+#[path = "platform/game_clock.rs"]
 mod game_clock;
+#[path = "platform/game_events.rs"]
 mod game_events;
+#[path = "platform/game_random.rs"]
 mod game_random;
+#[path = "platform/generated_playback.rs"]
 mod generated_playback;
+#[path = "havok/generator_output.rs"]
 mod generator_output;
+#[path = "havok/generator_plan.rs"]
 mod generator_plan;
+#[path = "scene/global_state.rs"]
 mod global_state;
+#[path = "platform/graph_events.rs"]
 mod graph_events;
+#[path = "platform/graph_update.rs"]
 mod graph_update;
+#[path = "physics/ground_history.rs"]
 mod ground_history;
+#[path = "combat/guardian_parameters.rs"]
 mod guardian_parameters;
+#[path = "combat/guardians.rs"]
 mod guardians;
+#[path = "havok/havok_playback.rs"]
 mod havok_playback;
+#[path = "combat/health.rs"]
 mod health;
+#[path = "platform/hk_reference.rs"]
 mod hk_reference;
+#[path = "platform/input.rs"]
 mod input;
+#[path = "platform/input_playback.rs"]
 mod input_playback;
+#[path = "platform/input_presentation.rs"]
 mod input_presentation;
+#[path = "platform/inspection_vertex_cache.rs"]
 mod inspection_vertex_cache;
+#[path = "platform/inventory_commands.rs"]
 mod inventory_commands;
+#[path = "platform/inventory_properties.rs"]
 mod inventory_properties;
+#[path = "platform/inventory_feedback.rs"]
 mod inventory_feedback;
+#[path = "platform/inventory_state.rs"]
 mod inventory_state;
 #[doc(hidden)]
+#[path = "platform/jigsaw.rs"]
 pub mod jigsaw;
+#[path = "render/jigsaw_collision.rs"]
 mod jigsaw_collision;
+#[path = "render/jigsaw_effects.rs"]
 mod jigsaw_effects;
+#[path = "render/jigsaw_material.rs"]
 mod jigsaw_material;
+#[path = "render/jigsaw_overlap.rs"]
 mod jigsaw_overlap;
+#[path = "render/jigsaw_state.rs"]
 mod jigsaw_state;
+#[path = "render/jigsaw_topology.rs"]
 mod jigsaw_topology;
+#[path = "render/jigsaw_transition.rs"]
 mod jigsaw_transition;
+#[path = "physics/knockback.rs"]
 mod knockback;
+#[path = "platform/ledge_control.rs"]
 mod ledge_control;
+#[path = "physics/ledge_grab.rs"]
 mod ledge_grab;
+#[path = "platform/lifetime.rs"]
 mod lifetime;
+#[path = "scene/level_session.rs"]
 mod level_session;
+#[path = "ui/loading_screen.rs"]
 mod loading_screen;
+#[path = "scene/level_transition.rs"]
 mod level_transition;
+#[path = "platform/endgame.rs"]
 mod endgame;
+#[path = "platform/locomotion_actions.rs"]
 mod locomotion_actions;
+#[path = "havok/locomotion_animation.rs"]
 mod locomotion_animation;
+#[path = "scene/lod.rs"]
 mod lod;
+#[path = "platform/lua_random.rs"]
 mod lua_random;
+#[path = "platform/lua_vector.rs"]
 mod lua_vector;
+#[path = "platform/machine_arbitration.rs"]
 mod machine_arbitration;
+#[path = "platform/machine_echo.rs"]
 mod machine_echo;
+#[path = "havok/machine_runtime.rs"]
 mod machine_runtime;
+#[path = "platform/machine_transitions.rs"]
 mod machine_transitions;
+#[path = "ui/map_info.rs"]
 mod map_info;
+#[path = "physics/pressure_plate.rs"]
 mod pressure_plate;
+#[path = "render/material_animation.rs"]
 mod material_animation;
+#[path = "render/material_curve.rs"]
 mod material_curve;
+#[path = "render/material_projection.rs"]
 mod material_projection;
+#[path = "combat/mickey_idle.rs"]
 mod mickey_idle;
+#[path = "render/model_paint.rs"]
 mod model_paint;
+#[path = "render/model_billboard.rs"]
 mod model_billboard;
+#[path = "render/wii_morph_validation.rs"]
 mod wii_morph_validation;
+#[path = "scene/usable_runtime_validation.rs"]
 mod usable_runtime_validation;
+#[path = "render/model_shadow_scene.rs"]
 mod model_shadow_scene;
+#[path = "platform/mopp_query.rs"]
 mod mopp_query;
+#[path = "physics/motion_ground.rs"]
 mod motion_ground;
+#[path = "physics/motion_overrides.rs"]
 mod motion_overrides;
+#[path = "ui/movie.rs"]
 mod movie;
+#[path = "ui/movie_skip.rs"]
 mod movie_skip;
+#[path = "ui/movie_tracks.rs"]
 mod movie_tracks;
+#[path = "ui/movie_audio.rs"]
 mod movie_audio;
+#[path = "ui/movie_codec.rs"]
 mod movie_codec;
+#[path = "audio/multi_position_audio.rs"]
 mod multi_position_audio;
+#[path = "platform/named_effects.rs"]
 mod named_effects;
+#[path = "platform/native_angle.rs"]
 mod native_angle;
+#[path = "platform/native_gsk.rs"]
 mod native_gsk;
+#[path = "havok/native_hk_transform.rs"]
 mod native_hk_transform;
+#[path = "platform/native_matrix.rs"]
 mod native_matrix;
+#[path = "platform/native_motion_limits.rs"]
 mod native_motion_limits;
+#[path = "platform/native_motion_record.rs"]
 mod native_motion_record;
+#[path = "platform/native_motion_step.rs"]
 mod native_motion_step;
+#[path = "platform/native_names.rs"]
 mod native_names;
+#[path = "platform/native_power.rs"]
 mod native_power;
+#[path = "havok/native_rig_pose.rs"]
 mod native_rig_pose;
+#[path = "platform/native_transform_record.rs"]
 mod native_transform_record;
+#[path = "camera/nif_camera.rs"]
 mod nif_camera;
+#[path = "render/nif_properties.rs"]
 mod nif_properties;
+#[path = "render/nif_quaternion.rs"]
 mod nif_quaternion;
+#[path = "render/nif_runtime.rs"]
 mod nif_runtime;
 #[doc(hidden)]
+#[path = "render/nif_sequence.rs"]
 pub mod nif_sequence;
+#[path = "render/nif_transform.rs"]
 mod nif_transform;
+#[path = "render/nif_types.rs"]
 mod nif_types;
+#[path = "platform/npc_relocation.rs"]
 mod npc_relocation;
+#[path = "render/paint_counter.rs"]
 mod paint_counter;
+#[path = "render/particle_mesh.rs"]
 mod particle_mesh;
+#[path = "render/particle_preview.rs"]
 mod particle_preview;
+#[path = "render/particle_random.rs"]
 mod particle_random;
+#[path = "render/particle_space.rs"]
 mod particle_space;
+#[path = "render/particle_torus.rs"]
 mod particle_torus;
+#[path = "platform/performance.rs"]
 mod performance;
+#[path = "physics/phantom_assets.rs"]
 mod phantom_assets;
+#[path = "physics/phantom_bounds.rs"]
 mod phantom_bounds;
+#[path = "physics/phantom_objects.rs"]
 mod phantom_objects;
+#[path = "physics/phantom_overlaps.rs"]
 mod phantom_overlaps;
+#[path = "physics/phantom_pairs.rs"]
 mod phantom_pairs;
+#[path = "physics/phantom_update.rs"]
 mod phantom_update;
+#[path = "physics/phantom_world.rs"]
 mod phantom_world;
+#[path = "physics/physics.rs"]
 mod physics;
+#[path = "physics/physics_filter.rs"]
 mod physics_filter;
+#[path = "physics/physics_operations.rs"]
 mod physics_operations;
+#[path = "physics/physics_system.rs"]
 mod physics_system;
+#[path = "physics/physics_world.rs"]
 mod physics_world;
+#[path = "scene/pickup.rs"]
 mod pickup;
+#[path = "scene/pickup_lifecycle.rs"]
 mod pickup_lifecycle;
+#[path = "scene/pickup_listener.rs"]
 mod pickup_listener;
+#[path = "scene/pickup_world_init.rs"]
 mod pickup_world_init;
+#[path = "physics/player_knockback.rs"]
 mod player_knockback;
+#[path = "physics/player_physics.rs"]
 mod player_physics;
+#[path = "physics/player_relocation.rs"]
 mod player_relocation;
+#[path = "physics/player_spawn.rs"]
 mod player_spawn;
+#[path = "platform/playstyle_points.rs"]
 mod playstyle_points;
+#[path = "havok/pose_blend.rs"]
 mod pose_blend;
+#[path = "platform/projected_shadow.rs"]
 mod projected_shadow;
+#[path = "combat/projectile_shape.rs"]
 mod projectile_shape;
+#[path = "combat/projectile_stimulus.rs"]
 mod projectile_stimulus;
+#[path = "scene/quest_state.rs"]
 mod quest_state;
+#[path = "platform/raster_lighting.rs"]
 pub(crate) mod raster_lighting;
+#[path = "render/render_color_effect.rs"]
 mod render_color_effect;
+#[path = "render/render_object.rs"]
 mod render_object;
+#[path = "render/render_options.rs"]
 mod render_options;
+#[path = "render/render_probe.rs"]
 mod render_probe;
+#[path = "render/render_transform.rs"]
 mod render_transform;
+#[path = "scene/resource_path.rs"]
 mod resource_path;
+#[path = "scene/resource_store.rs"]
 mod resource_store;
+#[path = "render/ribbon.rs"]
 mod ribbon;
+#[path = "physics/rigid_layer.rs"]
 mod rigid_layer;
+#[path = "ai/robot_arm.rs"]
 mod robot_arm;
+#[path = "ai/robot_arm_spotlight.rs"]
 mod robot_arm_spotlight;
+#[path = "ai/robot_arm_turn.rs"]
 mod robot_arm_turn;
+#[path = "ai/robot_arm_behavior.rs"]
 mod robot_arm_behavior;
+#[path = "ai/robot_arm_behavior_world.rs"]
 mod robot_arm_behavior_world;
+#[path = "ai/robot_arm_target.rs"]
 mod robot_arm_target;
+#[path = "platform/rotator.rs"]
 mod rotator;
+#[path = "physics/rotator_runtime.rs"]
 mod rotator_runtime;
+#[path = "physics/rotator_tracking.rs"]
 mod rotator_tracking;
+#[path = "scene/save_game.rs"]
 mod save_game;
+#[path = "scene/save_instances.rs"]
 mod save_instances;
+#[path = "scene/save_options.rs"]
 mod save_options;
+#[path = "scene/save_player.rs"]
 mod save_player;
+#[path = "scene/save_service.rs"]
 mod save_service;
+#[path = "scene/save_world.rs"]
 mod save_world;
+#[path = "scene/scene_bounds.rs"]
 mod scene_bounds;
+#[path = "scene/scene_loading.rs"]
 mod scene_loading;
+#[path = "scene/scene_particles.rs"]
 mod scene_particles;
+#[path = "scene/scene_resources.rs"]
 mod scene_resources;
+#[path = "scene/score_state.rs"]
 mod score_state;
+#[path = "ui/screen_fade.rs"]
 mod screen_fade;
+#[path = "scene/script_stimulus.rs"]
 mod script_stimulus;
+#[path = "render/shadow_scene.rs"]
 mod shadow_scene;
+#[path = "render/shadow_volume.rs"]
 mod shadow_volume;
+#[path = "physics/shape_bounds.rs"]
 mod shape_bounds;
+#[path = "physics/shape_bounds_import.rs"]
 mod shape_bounds_import;
+#[path = "physics/shape_welding.rs"]
 mod shape_welding;
+#[path = "havok/skeletal_children.rs"]
 mod skeletal_children;
+#[path = "render/sketch_assets.rs"]
 mod sketch_assets;
+#[path = "render/sketch_render.rs"]
 mod sketch_render;
+#[path = "havok/skin.rs"]
 mod skin;
+#[path = "platform/smoke_validation.rs"]
 mod smoke_validation;
+#[path = "platform/spawner_schedule.rs"]
 mod spawner_schedule;
+#[path = "scene/spawn_selection.rs"]
 mod spawn_selection;
+#[path = "scene/script_handles.rs"]
 mod script_handles;
+#[path = "ui/countdown.rs"]
 mod countdown;
+#[path = "scene/logic_timer.rs"]
 mod logic_timer;
+#[path = "scene/logic_timer_runtime.rs"]
 mod logic_timer_runtime;
+#[path = "scene/logic_relay.rs"]
 mod logic_relay;
+#[path = "platform/io_admission.rs"]
 mod io_admission;
+#[path = "platform/config_value.rs"]
 mod config_value;
+#[path = "ui/countdown_runtime.rs"]
 mod countdown_runtime;
+#[path = "render/spherical_lighting.rs"]
 mod spherical_lighting;
+#[path = "combat/spin.rs"]
 mod spin;
+#[path = "physics/stairs.rs"]
 mod stairs;
+#[path = "havok/state_machine.rs"]
 mod state_machine;
+#[path = "platform/state_start.rs"]
 mod state_start;
+#[path = "scene/story_event.rs"]
 mod story_event;
+#[path = "scene/story_instance.rs"]
 mod story_instance;
+#[path = "scene/story_sequences.rs"]
 mod story_sequences;
+#[path = "scene/story_rewards.rs"]
 mod story_rewards;
+#[path = "physics/spline_branch.rs"]
 mod spline_branch;
+#[path = "physics/spline_events.rs"]
 mod spline_events;
+#[path = "platform/string_property.rs"]
 mod string_property;
+#[path = "platform/integer_property.rs"]
 mod integer_property;
+#[path = "scene/script_damage.rs"]
 mod script_damage;
+#[path = "platform/facing_rotation.rs"]
 mod facing_rotation;
+#[path = "scene/script_transformation.rs"]
 mod script_transformation;
+#[path = "platform/movement_input.rs"]
 mod movement_input;
+#[path = "render/counter_queries.rs"]
 mod counter_queries;
+#[path = "scene/entity_event_runtime.rs"]
 mod entity_event_runtime;
+#[path = "platform/subgraph_color.rs"]
 mod subgraph_color;
+#[path = "physics/support.rs"]
 mod support;
+#[path = "render/texture_effect.rs"]
 pub(crate) mod texture_effect;
+#[path = "platform/tracker_world.rs"]
 mod tracker_world;
+#[path = "scene/transform_attachment.rs"]
 mod transform_attachment;
+#[path = "scene/transform_cache.rs"]
 mod transform_cache;
+#[path = "scene/transform_cache_provider.rs"]
 mod transform_cache_provider;
+#[path = "scene/transform_child_list.rs"]
 mod transform_child_list;
+#[path = "scene/transform_children.rs"]
 mod transform_children;
+#[path = "scene/transform_depth.rs"]
 mod transform_depth;
+#[path = "scene/transform_descendants.rs"]
 mod transform_descendants;
+#[path = "scene/transform_detach.rs"]
 mod transform_detach;
+#[path = "scene/transform_dirty.rs"]
 mod transform_dirty;
+#[path = "scene/transform_hierarchy.rs"]
 mod transform_hierarchy;
+#[path = "scene/transform_local.rs"]
 mod transform_local;
+#[path = "scene/transform_parent.rs"]
 mod transform_parent;
+#[path = "scene/transform_parent_cache.rs"]
 mod transform_parent_cache;
+#[path = "scene/transform_record_hooks.rs"]
 mod transform_record_hooks;
+#[path = "scene/transform_rotation_scale.rs"]
 mod transform_rotation_scale;
+#[path = "scene/transform_runtime.rs"]
 mod transform_runtime;
+#[path = "scene/transform_source.rs"]
 mod transform_source;
+#[path = "scene/transform_storage.rs"]
 mod transform_storage;
+#[path = "scene/transform_translation.rs"]
 mod transform_translation;
+#[path = "scene/transform_update.rs"]
 mod transform_update;
+#[path = "scene/transform_world.rs"]
 mod transform_world;
+#[path = "havok/transition_effect.rs"]
 mod transition_effect;
+#[path = "havok/transition_instances.rs"]
 mod transition_instances;
+#[path = "havok/transition_select.rs"]
 mod transition_select;
+#[path = "havok/transition_timing.rs"]
 mod transition_timing;
+#[path = "scene/trigger_damage.rs"]
 mod trigger_damage;
+#[path = "havok/twist_modifier.rs"]
 mod twist_modifier;
+#[path = "ui/ui_calls.rs"]
 mod ui_calls;
 #[cfg(feature = "blotworx-ui")]
+#[path = "ui/ui_effects.rs"]
 mod ui_effects;
 #[cfg(feature = "blotworx-ui")]
+#[path = "ui/ui_images.rs"]
 mod ui_images;
+#[path = "ui/ui_initialization.rs"]
 mod ui_initialization;
 #[cfg(feature = "blotworx-ui")]
+#[path = "ui/ui_movie.rs"]
 pub mod ui_movie;
+#[path = "havok/variable_bindings.rs"]
 mod variable_bindings;
+#[path = "scene/visibility_children.rs"]
 mod visibility_children;
+#[path = "combat/vulnerability.rs"]
 mod vulnerability;
+#[path = "combat/vulnerability_api.rs"]
 mod vulnerability_api;
+#[path = "combat/vulnerability_direction.rs"]
 mod vulnerability_direction;
+#[path = "combat/weapon_direction.rs"]
 mod weapon_direction;
 use crate::render_support::viewport3d::{self, LightingMode, RenderMode, Viewport3DState};
 use anyhow::{Context, Result};
@@ -779,6 +1542,7 @@ use std::{path::PathBuf, sync::mpsc, time::Instant};
 // Stock EM1 controller timestep, measured at motion+0x118 in the 30 FPS
 // VillageTest reference capture. Render interpolation remains independent.
 const STEP: f32 = 1.0 / 30.0;
+#[derive(Clone)]
 struct Options {
     updates: bool,
     continue_checkpoint: bool,
@@ -833,9 +1597,19 @@ struct Options {
     debug: bool,
     capture: Option<PathBuf>,
     capture_tick: Option<u64>,
+    pub split_screen: bool,
     capture_movie_frame: Option<u32>,
     capture_switch_level: Option<String>,
     join: Option<String>,
+    host_room: Option<String>,
+    mp_username: Option<String>,
+    mp_character: Option<multiplayer::lobby::LobbyCharacter>,
+    mp_color_slot: Option<u8>,
+    mp_settings: Option<multiplayer::game_modes::LobbySettings>,
+    mp_custom_char_p1: Option<String>,
+    mp_custom_char_p2: Option<String>,
+    mp_em1_root: Option<PathBuf>,
+    mp_em2_root: Option<PathBuf>,
 }
 fn options() -> Result<Options> {
     let mut o = Options {
@@ -892,9 +1666,19 @@ fn options() -> Result<Options> {
         debug: false,
         capture: None,
         capture_tick: None,
+        split_screen: false,
         capture_movie_frame: None,
         capture_switch_level: None,
         join: None,
+        host_room: None,
+        mp_username: None,
+        mp_character: None,
+        mp_color_slot: None,
+        mp_settings: None,
+        mp_custom_char_p1: None,
+        mp_custom_char_p2: None,
+        mp_em1_root: None,
+        mp_em2_root: None,
     };
     let mut args = std::env::args().skip(1).peekable();
     let diagnostic = args.next_if(|arg| arg == "diagnose").is_some();
@@ -915,6 +1699,20 @@ fn options() -> Result<Options> {
         }
         match a.as_str() {
             "--join" => o.join = Some(args.next().context("--join needs an IP:port or blotworx:// link")?),
+            "--game-mode" => {
+                let raw = args.next().context("--game-mode needs campaign, prophunt, or sandbox")?;
+                let mode = match raw.to_ascii_lowercase().as_str() {
+                    "prophunt" | "prop-hunt" | "prop_hunt" => multiplayer::game_modes::GameMode::PropHunt,
+                    "sandbox" | "gmod" => multiplayer::game_modes::GameMode::Sandbox,
+                    _ => multiplayer::game_modes::GameMode::CampaignCoop,
+                };
+                o.mp_settings.get_or_insert_with(Default::default).game_mode = mode;
+            }
+            "--custom-character" => {
+                let cid = args.next().context("--custom-character needs a character id")?;
+                o.mp_settings.get_or_insert_with(Default::default).custom_characters_enabled = true;
+                o.mp_custom_char_p1 = Some(cid);
+            }
             "--continue" => o.continue_checkpoint = true,
             "--save-dir" => {
                 o.save_directory = Some(PathBuf::from(
@@ -997,7 +1795,7 @@ fn options() -> Result<Options> {
             "--strict-runtime" => o.preview_runtime = false,
             "--strict-npc-ai" => o.strict_npc_ai = true,
             "--show-options" => o.show_options = true,
-            "--graphics-profile" => o.graphics_profile=Some(match args.next().context("Expected classic, classic+ or remix")?.as_str(){"classic"=>options_menu::Profile::Classic,"classic+"=>options_menu::Profile::ClassicPlus,"remix"=>options_menu::Profile::Remix,_=>anyhow::bail!("Expected classic, classic+ or remix")}),
+            "--graphics-profile" => o.graphics_profile=Some(match args.next().context("Expected classic, classic+ or remix")?.to_ascii_lowercase().as_str(){"classic"=>options_menu::Profile::Classic,"classic+"|"classic-plus"|"classicplus"=>options_menu::Profile::ClassicPlus,"remix"=>options_menu::Profile::Remix,_=>anyhow::bail!("Expected classic, classic+ or remix")}),
             "--diagnostic-hide-hose" => o.capture_hide_hose = true,
             "--diagnostic-no-model-shadow" => o.diagnostic_no_model_shadow = true,
             "--diagnostic-hide-decals" => o.capture_hide_decals = true,
@@ -1097,6 +1895,9 @@ fn options() -> Result<Options> {
                     .parse()?;
                 anyhow::ensure!(tick > 0, "--capture-tick must be positive");
                 o.capture_tick = Some(tick);
+            }
+            "--split-screen" => {
+                o.split_screen = true;
             }
             "--capture-jigsaw-transition" => {
                 o.capture_jigsaw_animate = true;
@@ -1360,6 +2161,35 @@ pub(crate) fn run_platform(
             return Ok(());
         }
     }
+    #[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
+    {
+        let mut args = std::env::args().skip(1);
+        if args.next().as_deref() == Some("export-gmod") {
+            let mut data_root: Option<PathBuf> = None;
+            let mut gmod_root: Option<PathBuf> = None;
+            let mut level = String::from("Levels/MeanStreet_V1.level");
+            let mut map_name = String::from("gm_meanstreet");
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
+                    "--data" => data_root = Some(PathBuf::from(args.next().context("--data requires a directory")?)),
+                    "--gmod" => gmod_root = Some(PathBuf::from(args.next().context("--gmod requires a directory")?)),
+                    "--level" => level = args.next().context("--level requires a level path")?,
+                    "--map" => map_name = args.next().context("--map requires a map name")?,
+                    "--help" | "-h" => {
+                        println!("Usage: blotworx export-gmod --data <EM1_FILES_DIR> --gmod <GARRYSMOD_DIR> [--level Levels/MeanStreet_V1.level] [--map gm_meanstreet]");
+                        return Ok(());
+                    }
+                    other => anyhow::bail!("Unknown export-gmod option {other}"),
+                }
+            }
+            let data = data_root
+                .or_else(assets::default_root)
+                .context("Specify --data <EM1 DATA/files folder> for GMod export")?;
+            let gmod = gmod_root.context("Specify --gmod <GarrysMod install folder>")?;
+            export_gmod::export_gmod_cli(&data, &level, &gmod, &map_name)?;
+            return Ok(());
+        }
+    }
     #[cfg(debug_assertions)]
     {
         let mut args = std::env::args_os().skip(1);
@@ -1372,6 +2202,9 @@ pub(crate) fn run_platform(
         }
     }
     let o = options()?;
+    if std::env::args_os().len() == 1 {
+        return launcher::run(#[cfg(target_os = "android")] android_app);
+    }
     if let Some(root) = o.root.as_deref().map(assets::files_root) {
         if em2::is_install(&root) { return em2::run(o, &root); }
     }
@@ -2359,7 +3192,11 @@ pub(crate) fn run_platform(
             // display refresh adds no fidelity and can suspend an unattended
             // replay behind presentation backpressure. Interactive play keeps
             // the normal synchronized presentation policy.
-            glow_options: egui_glow::GlowConfiguration {vsync: !capture_expected,..Default::default()},
+            glow_options: egui_glow::GlowConfiguration {
+                #[cfg(not(target_arch = "wasm32"))]
+                vsync: !capture_expected,
+                ..Default::default()
+            },
             #[cfg(target_os = "android")]
             android_app,
             depth_buffer: 24,
@@ -2370,7 +3207,7 @@ pub(crate) fn run_platform(
         },
         Box::new(move |cc| {
             log::info!(target: "blotworx_phase", "Application window and graphics context ready");
-            let mut engine = Engine::new(cc, o);
+            let mut engine = Engine::new(&cc.egui_ctx, o);
             engine.capture_result = Some(capture_tx);
             Ok(Box::new(engine))
         }),
@@ -2487,6 +3324,8 @@ fn select_preview_entry(
     // This manual demo selection is also the R-reset destination. The original
     // TeleportToEntity API itself does not change checkpoints or respawn count.
     controller.player.spawn = controller.player.position;
+    controller.camera_yaw =
+        std::f32::consts::FRAC_PI_2 - controller.player.yaw + std::f32::consts::PI;
     Ok(())
 }
 type PhaseTiming = performance::Timing;
@@ -2587,6 +3426,7 @@ struct Engine {
     last: Instant,
     paused: bool,
     pause_menu_opened: Option<Instant>,
+    native_pause_selected: usize,
     playback_pause: Option<(u64, u16)>,
     simulation_active: bool,
     details: bool,
@@ -2601,6 +3441,8 @@ struct Engine {
     anvil_root_pending: bool,
     capture: Option<PathBuf>,
     capture_tick: Option<u64>,
+    split_screen: bool,
+    split: multiplayer::split_screen::LocalSplitScreen,
     capture_movie_frame: Option<u32>,
     capture_switch_level: Option<String>,
     loaded_frames: u32,
@@ -2616,9 +3458,9 @@ struct Engine {
 }
 #[cfg(not(target_os = "horizon"))]
 impl Engine {
-    fn new(cc: &eframe::CreationContext<'_>, o: Options) -> Self {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        let mut style = (*cc.egui_ctx.style_of(egui::Theme::Dark)).clone();
+    fn new(ctx: &egui::Context, o: Options) -> Self {
+        ctx.set_visuals(egui::Visuals::dark());
+        let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
         style
             .text_styles
             .insert(egui::TextStyle::Heading, egui::FontId::proportional(22.));
@@ -2628,9 +3470,9 @@ impl Engine {
         style
             .text_styles
             .insert(egui::TextStyle::Small, egui::FontId::proportional(13.));
-        cc.egui_ctx.set_style_of(egui::Theme::Dark, style);
+        ctx.set_style_of(egui::Theme::Dark, style);
         let mut setup = disc_setup::Setup::default();
-        let root = o.root.or_else(disc_setup::installed)
+        let root = o.root.or_else(launcher::mounted_em1)
             .and_then(|path| {
                 if path.is_file() {
                     setup.start(path);
@@ -2710,7 +3552,7 @@ impl Engine {
             player_skin_frame: Default::default(),
             authored_preview: None,
             ear_pose: None,
-            root,
+            root: root.clone(),
             level: o.level.clone(),
             level_catalog: Vec::new(),
             level_catalog_root: String::new(),
@@ -2755,6 +3597,7 @@ impl Engine {
             last: Instant::now(),
             paused: false,
             pause_menu_opened: None,
+            native_pause_selected: 0,
             playback_pause: None,
             simulation_active: false,
             details: false,
@@ -2762,13 +3605,19 @@ impl Engine {
             preferences_dirty: false,
             options_open: o.show_options,
             options_tab: 0,
-            preferences: options_menu::Preferences::load(),
+            preferences: {
+                let mut p = options_menu::Preferences::load();
+                if let Some(profile) = o.graphics_profile { p.profile = profile; }
+                p
+            },
             retail_lighting: o.game_rendering,
             jump_pending: false,
             spin_preview_pending: false,
             anvil_root_pending: false,
             capture: o.capture,
             capture_tick: o.capture_tick,
+            split_screen: o.split_screen,
+            split: multiplayer::split_screen::LocalSplitScreen::default(),
             capture_movie_frame: o.capture_movie_frame,
             capture_switch_level: o.capture_switch_level,
             loaded_frames: 0,
@@ -2780,11 +3629,30 @@ impl Engine {
             pause_pointer: Default::default(),
             previous_buttons: 0,
             pad_edges: 0,
-            multiplayer: multiplayer::Multiplayer::new(&o.level, o.join),
+            multiplayer: {
+                let mut mp = multiplayer::Multiplayer::new(&o.level, None);
+                let e1_root = o.mp_em1_root.clone().or_else(|| {
+                    (!root.is_empty()).then(|| PathBuf::from(&root))
+                });
+                let e2_root = o.mp_em2_root.clone().or_else(launcher::mounted_em2);
+                mp.apply_launcher_config(
+                    o.mp_username,
+                    o.mp_character,
+                    o.mp_color_slot,
+                    o.host_room,
+                    o.join,
+                    o.mp_settings,
+                    o.mp_custom_char_p1,
+                    o.mp_custom_char_p2,
+                    e1_root.as_deref(),
+                    e2_root.as_deref(),
+                );
+                mp
+            },
         };
         if let Some(profile)=o.graphics_profile{s.preferences.profile=profile;}
         s.zoom=s.preferences.distance;
-        if s.preferences.fullscreen {cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));}
+        if s.preferences.fullscreen {ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));}
         if let (Some(rig), Some(clip)) = (&o.diagnostic_rig, &o.diagnostic_clip) {
             match clip_preview::ClipPreview::load(rig, clip) {
                 Ok(preview) => s.clip_preview = Some(preview),
@@ -2796,9 +3664,9 @@ impl Engine {
         }
         if !s.root.is_empty() {
             if o.continue_checkpoint {
-                s.continue_checkpoint(&cc.egui_ctx);
+                s.continue_checkpoint(ctx);
             } else {
-                s.load(&cc.egui_ctx);
+                s.load(ctx);
             }
         }
         s
@@ -3006,8 +3874,8 @@ impl Engine {
             .unwrap_or_default();
         // A diagnostic script belongs to the level the run started in.
         let runtime_script = self.runtime_script.take();
-        let initial = self.world.is_none();
-        self.loading_screen = Some(loading_screen::Screen::load(ctx, &root, (!initial).then_some(level.as_str())));
+        let is_main_menu = level.to_ascii_lowercase().ends_with("main_menu.level");
+        self.loading_screen = Some(loading_screen::Screen::load(ctx, &root, (!is_main_menu).then_some(level.as_str())));
         self.usable_button = usable_prompt::load(ctx, &root).inspect_err(|e| log::warn!("Interaction artwork: {e:#}")).ok();
         self.usable_prompt_target = None;
         self.loading_save = scores.checkpoint.service.clone().zip(scores.frame_clock.as_ref()).map(|(service, clock)| {
@@ -3036,7 +3904,7 @@ impl Engine {
             viewport3d::clear_gpu_cache();
         }
         let ctx = ctx.clone();
-        std::thread::spawn(move || {
+        let load_world = move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut world = assets::load_with_bootstrap_mode(
                     &root,
@@ -3056,10 +3924,7 @@ impl Engine {
                     }
                 }
                 if preview_runtime {
-                    if !world.demo_story.enabled {
-                        world.enable_demo_story()?;
-                    }
-                    world.demo_story.npc_fallback.enabled = !strict_npc_ai;
+                    world.npc_behaviors.disabled = strict_npc_ai;
                     world.recover_failed_preview_script(0);
                 }
                 if let Some(name) = &diagnostic_pickup_commands {
@@ -3074,9 +3939,6 @@ impl Engine {
                         world.activate_counter_impact(owner, *amount)?,
                         "Counter-impact diagnostic effect is disabled or declined"
                     );
-                    world.report.unsupported.push(format!(
-                        "Diagnostic counter impact: {name}; color feedback only, not a combat hit"
-                    ));
                 }
                 if let Some((name, position)) = &diagnostic_relocation {
                     let index = world
@@ -3107,7 +3969,11 @@ impl Engine {
             .with_context(|| format!("Loading {level} from {}", root.display()));
             let _ = tx.send(result);
             ctx.request_repaint();
-        });
+        };
+        #[cfg(target_os = "emscripten")]
+        load_world();
+        #[cfg(not(target_os = "emscripten"))]
+        std::thread::spawn(load_world);
     }
     fn play(&mut self, ui: &mut egui::Ui) {
         // The retained world is for rollback, not presentation during import.
@@ -3178,7 +4044,7 @@ impl Engine {
                         if ui.button("Place anvil root").on_hover_text("Prototype: original animated model and physics. Impact callbacks, inventory, child effects and lifetime remain incomplete. Shortcut: 2.").clicked() {
                             self.anvil_root_pending=true;
                         }
-                        #[cfg(not(target_os = "android"))]
+                        #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
                         if ui.button("Export 3DS Bundle").on_hover_text("Repackages the current level into a 3DS-optimized .bw3d bundle for Old 3DS / New 3DS (sdmc:/blotworx/levels/).").clicked() {
                             if let Some(dir) = rfd::FileDialog::new().set_title("Choose 3DS Bundle Output Folder (sdmc:/blotworx)").pick_folder() {
                                 let out = dir.join("levels").join(export_3ds::level_bundle_filename(&world.report.level));
@@ -3211,7 +4077,7 @@ impl Engine {
                                 self.error = Some(format!("Game Lua: {error:#}"));
                             }
                         }
-                        for error in world.report.unsupported.iter().filter(|error| {
+                        for error in world.report.diagnostics.iter().filter(|error| {
                             error.starts_with("Game Lua:") || error.starts_with("Script animation request:")
                         }) {
                             ui.colored_label(egui::Color32::YELLOW, error);
@@ -3257,6 +4123,10 @@ impl Engine {
             (capture_mode && !self.capture_realtime) || self.input_playback.is_some(),
         );
         let mp_typing = self.multiplayer.wants_keyboard_input();
+        let in_sandbox = self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::Sandbox;
+        let sandbox_brush_active = in_sandbox
+            && !self.multiplayer.sandbox.menu_open
+            && self.multiplayer.sandbox.tool == multiplayer::game_modes::SandboxTool::Brush;
         let raw_requested_hose = if !active || mp_typing || (!focused && !capture_mode && playback_frame.is_none()) {
             None
         } else if let Some(frame) = playback_frame {
@@ -3272,6 +4142,14 @@ impl Engine {
                 self.diagnostic_hose_ticks
                     .is_none_or(|limit| controller.ticks < limit)
             })
+        } else if in_sandbox {
+            if sandbox_brush_active && ui.input(|i| i.pointer.primary_down()) || self.pad.triggers[1] > 30 {
+                Some(0)
+            } else if (sandbox_brush_active && ui.input(|i| i.pointer.secondary_down())) || ui.input(|i| i.key_down(egui::Key::E)) || self.pad.triggers[0] > 30 {
+                Some(1)
+            } else {
+                None
+            }
         } else if ui.input(|i| i.key_down(egui::Key::Q)) || self.pad.triggers[1] > 30 {
             Some(0)
         } else if ui.input(|i| i.key_down(egui::Key::E)) || self.pad.triggers[0] > 30 {
@@ -3306,6 +4184,38 @@ impl Engine {
             input=ui.input(|i|input::movement_controls(i,movement_pad,self.jump_pending,self.preferences.sensitivity,self.preferences.invert_y,mouse_look));
             self.spin_preview_pending |= ui.input(|i| i.key_pressed(egui::Key::F));
             self.anvil_root_pending |= ui.input(|i| i.key_pressed(egui::Key::Num2));
+            if ui.input(|i| i.key_pressed(egui::Key::C)) || (self.pad_edges & 0x0200 != 0) {
+                controller.request_camera_recenter();
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Num3))
+                && !world.side_scroll_disables("SideScrollDisableSketches")
+            {
+                let (s, c) = controller.player.yaw.sin_cos();
+                let _ = world.spawn_sketch_root(
+                    "painttv",
+                    [
+                        controller.player.position[0] + s * 2.5,
+                        controller.player.position[1] + 0.5,
+                        controller.player.position[2] - c * 2.5,
+                    ],
+                    [c, 0., -s, 0., 1., 0., s, 0., c],
+                );
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Num1))
+                && !world.side_scroll_disables("SideScrollDisableSketches")
+            {
+                world.activate_watch_sketch_slow(10.0);
+                let (s, c) = controller.player.yaw.sin_cos();
+                let _ = world.spawn_sketch_root(
+                    "paintwatch",
+                    [
+                        controller.player.position[0] + s * 2.5,
+                        controller.player.position[1] + 1.0,
+                        controller.player.position[2] - c * 2.5,
+                    ],
+                    [c, 0., -s, 0., 1., 0., s, 0., c],
+                );
+            }
             if mouse_look {
                 self.zoom =
                     (self.zoom - ui.input(|i| i.smooth_scroll_delta.y) * 0.008).clamp(2., 16.);
@@ -3320,10 +4230,10 @@ impl Engine {
                     {
                         ui.ctx().request_repaint();
                     } else {
-                        world.acknowledge_demo_story(choice);
+                        world.acknowledge_story(choice);
                     }
                     #[cfg(not(feature = "blotworx-ui-render"))]
-                    world.acknowledge_demo_story(choice);
+                    world.acknowledge_story(choice);
                 }
                 if frame.interact_pressed {
                     if let Some(entity) = world.usable_target(controller.player.position) {
@@ -3384,13 +4294,30 @@ impl Engine {
         #[cfg(feature = "blotworx-ui-render")]
         let hud_cursor = (active && !world.side_scroll_disables("SideScrollDisablePaint") && (raw_requested_hose.is_some() || pad_aiming
             || world.player_ability_enabled("Brush",brush::Ink::Paint).unwrap_or(false)
-            || world.player_ability_enabled("Brush",brush::Ink::Thinner).unwrap_or(false))
-            && (!world.demo_story.enabled || world.demo_story.reticle_visible)).then(|| [
+            || world.player_ability_enabled("Brush",brush::Ink::Thinner).unwrap_or(false)
+            || world.ammo.inventory.as_ref().is_some_and(|a| a.maxima[0].is_some_and(|v| v > 0.) || a.maxima[1].is_some_and(|v| v > 0.)))
+            && world.story_runtime.reticle_visible).then(|| [
                 ((aim_pointer.x - aim_rect.left()) / aim_rect.width().max(1.)).clamp(0., 1.),
                 ((aim_pointer.y - aim_rect.top()) / aim_rect.height().max(1.)).clamp(0., 1.),
             ]);
         let mut aim_target = None;
         let mut aim_ray = None;
+        let ticks_before = controller.ticks;
+        let static_world_mode = self.multiplayer.is_static_world();
+        let p1_prop_blindfolded = self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::PropHunt
+            && self.multiplayer.prop_hunt.is_hunter_blindfolded(true);
+        let p1_jumped_now = self.jump_pending && controller.player.grounded && !self.multiplayer.sandbox.noclip;
+        let p1_spun_now = self.spin_preview_pending;
+        if p1_jumped_now {
+            self.multiplayer.play_local_character_cue(multiplayer::custom_characters::CharacterAudioCue::Jump);
+        }
+        if p1_spun_now {
+            self.multiplayer.play_local_character_cue(multiplayer::custom_characters::CharacterAudioCue::Spin);
+            if in_sandbox {
+                self.multiplayer.sandbox.apply_attack_at(controller.player.position, 2.8, 2);
+            }
+        }
+        controller.motion_enabled = !self.multiplayer.sandbox.noclip;
         let simulation_started = Instant::now();
         {log::debug!(target:"blotworx_phase", "simulation begin ticks={} active={active}",controller.ticks);}
         let result=controller.advance_with_tick_phases_and_camera(world,|world|&world.collision,elapsed,active,input,
@@ -3402,14 +4329,17 @@ impl Engine {
                 return Ok(());
             }
             if phase==controller::TickPhase::BeforeMovement {
-                world.with_live_player(player, |world| world.prepare_gameplay_scene_requests())?;
-                world.advance_demo_motion(STEP)?;
-                world.with_live_player(player,|world|world.advance_demo_ai(STEP))?;
-                let trigger_position=player.position;
-                world.with_live_player(player,|world|world.advance_demo_triggers(trigger_position,STEP))?;
-                world.advance_demo_counter_states()?;
+                if !static_world_mode {
+                    world.with_live_player(player, |world| world.prepare_gameplay_scene_requests())?;
+                    let ai_step = STEP * world.watch_time_scale();
+                    world.advance_spline_followers(ai_step)?;
+                    world.with_live_player(player,|world|world.advance_combat_ai(ai_step))?;
+                    let trigger_position=player.position;
+                    world.with_live_player(player,|world|world.advance_triggers(trigger_position,STEP))?;
+                    world.advance_counter_states()?;
+                }
                 if let Some(spawn)=world.player_spawn.override_transform{player.spawn=spawn.position;}
-                let dead = world.runtime_health.get(&world.player_entity).is_some_and(|s|s.health<=0);
+                let dead = !static_world_mode && world.runtime_health.get(&world.player_entity).is_some_and(|s|s.health<=0);
                 let authored_death = dead && world.player_checkpoint_death_available();
                 if dead && !authored_death {
                     // Keep the player loop playable in every level even before
@@ -3422,16 +4352,28 @@ impl Engine {
                     }
                 }
                 world.prepare_side_scroller(player);
-                player.script_input_restricted=authored_death || world.cutscene_input.restricted || world.player_physics.as_ref().is_some_and(|b|b.suspended_motion.is_some());
+                if static_world_mode || in_sandbox {
+                    world.cutscene_input.restricted = false;
+                    if let Some(phys) = world.player_physics.as_mut() {
+                        phys.suspended_motion = None;
+                    }
+                    world.story_runtime.dialogue = None;
+                    world.screen_fade.opacity = 0.0;
+                    world.screen_fade.hide_gameplay_hud = false;
+                    player.script_input_restricted = p1_prop_blindfolded;
+                } else {
+                    player.script_input_restricted = authored_death || world.cutscene_input.restricted || world.player_physics.as_ref().is_some_and(|b|b.suspended_motion.is_some());
+                }
                 if player.script_input_restricted {self.spin_preview_pending=false;self.anvil_root_pending=false;}
-                world.advance_pressure_plates(player, STEP)?;
+                if !static_world_mode {
+                    world.advance_pressure_plates(player, STEP)?;
+                }
                 world.prepare_scene_motion(STEP)?;
                 if std::mem::take(&mut self.anvil_root_pending) && !world.side_scroll_disables("SideScrollDisableSketches") {
-                    // Explicit root-factory preview placement; the original
-                    // sketch cursor/action/inventory pipeline remains pending.
                     let (s,c)=player.yaw.sin_cos();
-                    world.spawn_sketch_root("paintanvil",[player.position[0]+s*2.5,player.position[1]+3.5,player.position[2]-c*2.5],
-                        [c,0.,-s,0.,1.,0.,s,0.,c])?;
+                    let drop_pos = [player.position[0]+s*2.5,player.position[1]+3.5,player.position[2]-c*2.5];
+                    let _ = world.spawn_sketch_root("paintanvil", drop_pos, [c,0.,-s,0.,1.,0.,s,0.,c]);
+                    world.anvil_crush_enemies(drop_pos);
                 }
                 for cd in &mut self.blast_cooldown {
                     if *cd > 0. {
@@ -3495,6 +4437,45 @@ impl Engine {
                                     player.position[1] + 0.25,
                                     player.position[2],
                                 ];
+                                // Spawn authored Jump Blast FX (downward cone + ring splat) from _Dynamic.pak.
+                                let cone_name = if ink == 0 {
+                                    "BlastConePaint"
+                                } else {
+                                    "BlastConeThinner"
+                                };
+                                let splat_name = if ink == 0 {
+                                    "BlastSplatPaint"
+                                } else {
+                                    "BlastSplatThinner"
+                                };
+                                // Rotate +Z forward axis straight down (-Y) for the downward jump-blast burst.
+                                let down_pose: [f32; 13] = [
+                                    1., 0., 0.,
+                                    0., 0., -1.,
+                                    0., 1., 0.,
+                                    origin[0], origin[1], origin[2],
+                                    1.0,
+                                ];
+                                let splat_pose: [f32; 13] = [
+                                    1., 0., 0.,
+                                    0., 1., 0.,
+                                    0., 0., 1.,
+                                    origin[0], player.position[1] + 0.05, origin[2],
+                                    1.0,
+                                ];
+                                let _ = world.start_palette_effect(
+                                    world.player_entity,
+                                    cone_name,
+                                    Some(&down_pose),
+                                    Some(0.55),
+                                );
+                                let _ = world.start_palette_effect(
+                                    world.player_entity,
+                                    splat_name,
+                                    Some(&splat_pose),
+                                    Some(0.55),
+                                );
+                                let _ = world.dispatch_blast_cone(origin, [0., -1., 0.], channel);
                                 let ring = 1.0_f32;
                                 for offset in [
                                     [0., -4.0, 0.],
@@ -3644,11 +4625,18 @@ impl Engine {
             }
             world.refresh_player_stairs_after_physics(player)?;
             aim_target=None;aim_ray=None;
-            let script_report_start=world.report.unsupported.len();
+            let script_report_start=world.report.diagnostics.len();
             {log::debug!(target:"blotworx_phase", "tick {tick} model update begin");}
-            world.with_live_player(player,|world|world.advance_contact_stimuli(STEP))?;
-            world.with_live_player(player,|world|world.advance_ai_projectile_impacts())?;
-            world.advance_player_models(player,tick as f32*STEP)?;
+            if !static_world_mode {
+                world.with_live_player(player,|world|world.advance_contact_stimuli(STEP))?;
+                world.with_live_player(player,|world|world.advance_ai_projectile_impacts())?;
+                world.advance_player_models(player,tick as f32*STEP)?;
+            } else {
+                player.script_input_restricted = false;
+                world.story_runtime.dialogue = None;
+                world.screen_fade.opacity = 0.0;
+                world.screen_fade.hide_gameplay_hud = false;
+            }
             {log::debug!(target:"blotworx_phase", "tick {tick} model update end");}
             if self.preview_runtime && world.recover_failed_preview_script(script_report_start) {
                 player.script_input_restricted=false;
@@ -3814,10 +4802,19 @@ impl Engine {
                             "physics":physics,"motion_suspended":world.basic_motion_suspended(owner),
                             "scripted_idle":brain.map(|b|b.motion_suspended),
                             "behavior":brain.and_then(|b|b.selector.current.and_then(|slot|b.behaviors.get(slot))),
+                            "cooldown_mode":world.npc_behaviors.cooldown_mode(owner),
+                            "wander_mode":world.npc_behaviors.wander_mode(owner),
+                             "combat_target":brain.and_then(|b|b.combat_target),
+                             "weapon":world.weapon_trace(owner).map(|(owner, phase, contact_open, hit)|
+                                 serde_json::json!({"owner":owner,"phase":phase,"contact_open":contact_open,"hit":hit})),
                             "relocation":world.npc_relocations.get(&owner),"animation":animation}))
                     }).transpose()?;
                 let trace=serde_json::json!({"tick":tick,"position":player.position,
                     "focused_actor":focused_actor,
+                     "player_health":world.runtime_health.get(&world.player_entity).map(|health|health.health),
+                    "player_death_fading":world.checkpoint.player_death_fading,
+                    "checkpoint_map_arrival_pending":world.checkpoint.map_arrival_owners.is_some(),
+                    "player_death_during_knockback":world.checkpoint.player_death_during_knockback,
                     "respawns":player.respawns,
                     "script_input_restricted":player.script_input_restricted,
                     "cutscene_restrictions":world.cutscene_input.count,
@@ -3870,7 +4867,522 @@ impl Engine {
             return;
         }
         self.jump_pending = false;
+        let stepped_ticks = controller.ticks.saturating_sub(ticks_before);
+        let mode_dt = stepped_ticks as f32 * STEP;
         let presentation_started = Instant::now();
+        // Keep Prop Hunt & Static Sandbox worlds free of forced fades/dialogues/cutscenes
+        if static_world_mode {
+            world.screen_fade.opacity = 0.0;
+            world.screen_fade.hide_gameplay_hud = false;
+            world.story_runtime.dialogue = None;
+            controller.player.script_input_restricted = false;
+        }
+        // Build whole-entity handles for BOTH Prop Hunt (full multi-submesh lightposts, mailboxes,
+        // hydrants, benches, barrels, crates + Aim-to-Morph) AND Sandbox (Physgun/Remover/Duplicator).
+        let mut em1_world_handles: Vec<multiplayer::game_modes::WorldEntityHandle> = Vec::new();
+        if matches!(
+            self.multiplayer.settings.game_mode,
+            multiplayer::game_modes::GameMode::PropHunt | multiplayer::game_modes::GameMode::Sandbox
+        ) {
+            for (eid, ent) in world.entities.iter().enumerate() {
+                if eid == world.player_entity
+                    || ent.draws.is_empty()
+                    || world.hidden_entities.contains(&eid)
+                    || world.removed_entities.contains(&eid)
+                {
+                    continue;
+                }
+                let mut wmin = [f32::INFINITY; 3];
+                let mut wmax = [f32::NEG_INFINITY; 3];
+                let mut valid = false;
+                for di in ent.draws.clone() {
+                    let Some(d) = world.draws.get(di) else { continue };
+                    if d.skybox || d.indices.is_empty() {
+                        continue;
+                    }
+                    let (lo, hi) = viewport3d::transform_aabb(d.aabb_min, d.aabb_max, &d.trans_mat);
+                    if !lo[0].is_finite() || !hi[0].is_finite() {
+                        continue;
+                    }
+                    for k in 0..3 {
+                        wmin[k] = wmin[k].min(lo[k]);
+                        wmax[k] = wmax[k].max(hi[k]);
+                    }
+                    valid = true;
+                }
+                if !valid {
+                    continue;
+                }
+                let sx = (wmax[0] - wmin[0]).abs();
+                let sy = (wmax[1] - wmin[1]).abs();
+                let sz = (wmax[2] - wmin[2]).abs();
+                let max_dim = sx.max(sy).max(sz);
+                if !(0.22..=6.5).contains(&max_dim) {
+                    continue;
+                }
+                em1_world_handles.push(multiplayer::game_modes::WorldEntityHandle {
+                    key: eid,
+                    center: [
+                        (wmin[0] + wmax[0]) * 0.5,
+                        (wmin[1] + wmax[1]) * 0.5,
+                        (wmin[2] + wmax[2]) * 0.5,
+                    ],
+                    radius: (max_dim * 0.55).clamp(0.45, 2.5),
+                    label: ent.name.clone(),
+                    draw_indices: ent.draws.clone().collect(),
+                });
+            }
+        }
+        // Populate whole-entity morphable/spawnable level prop catalog once per level
+        let cur_lh = multiplayer::protocol::level_hash(&world.report.level);
+        if self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::PropHunt {
+            self.multiplayer
+                .prop_hunt
+                .ensure_world_props_from_entities(cur_lh, &em1_world_handles, &world.draws);
+        } else if self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::Sandbox {
+            self.multiplayer
+                .sandbox
+                .ensure_world_props_from_entities(cur_lh, &em1_world_handles, &world.draws);
+        }
+        // Local split-screen join/leave, FIXED 30Hz P2 simulation step, real P2 brush/spin/interact,
+        // solid P1-vs-P2 & online remote collision, plus Prop Hunt / Sandbox controls.
+        {
+            let p1_pos_pre = controller.player.position;
+            let p1_yaw_pre = controller.player.yaw;
+            if self.split_screen && !self.split.active {
+                self.split.join(p1_pos_pre, p1_yaw_pre, world.report.motion.clone(), self.preferences.fov);
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::F7)) && !self.multiplayer.wants_keyboard_input() {
+                if self.split.active {
+                    self.split.leave();
+                    self.split_screen = false;
+                } else {
+                    self.split.join(p1_pos_pre, p1_yaw_pre, world.report.motion.clone(), self.preferences.fov);
+                    self.split_screen = true;
+                }
+            }
+            let (_, p2_pad) = self.split.poll_controllers(
+                elapsed.min(0.05) as f32,
+                p1_pos_pre,
+                p1_yaw_pre,
+                &world.report.motion,
+                self.preferences.fov,
+            );
+            if self.split.active && !self.paused && stepped_ticks > 0 {
+                let p1_alive = world
+                    .runtime_health
+                    .get(&world.player_entity)
+                    .map_or(true, |h| h.health > 0);
+                let p2_blindfolded = self.multiplayer.settings.game_mode
+                    == multiplayer::game_modes::GameMode::PropHunt
+                    && self.multiplayer.prop_hunt.is_hunter_blindfolded(false);
+                let mut any_both_down = false;
+                for _ in 0..stepped_ticks {
+                    if !p2_blindfolded {
+                        let both_down = ui.input(|state| {
+                            self.split.step_p2(
+                                &world.collision,
+                                state,
+                                p2_pad,
+                                controller.player.position,
+                                p1_alive,
+                                STEP,
+                                self.preferences.sensitivity,
+                                self.preferences.invert_y,
+                                self.zoom,
+                                self.preferences.fov,
+                            )
+                        });
+                        any_both_down |= both_down;
+                    }
+                    if self.multiplayer.settings.player_collision
+                        && self.split.resolve_player_collision(&mut controller.player, &world.collision)
+                    {
+                        world.entities[world.player_entity]
+                            .set_controller_pose(controller.player.position, controller.player.yaw);
+                    }
+                }
+                if any_both_down {
+                    self.split.p2_health = self.split.p2_max_health;
+                    self.split.p2_relocations += 1;
+                }
+                // Real P2 Paint & Thinner world spraying (paints/thins jigsaw geometry, enemies, and decals!)
+                if let Some(ink) = self.split.p2_spraying_ink {
+                    if let Some((origin, dir)) = self.split.p2_aim_ray() {
+                        let channel = if ink == 0 { brush::Ink::Paint } else { brush::Ink::Thinner };
+                        let target = [
+                            origin[0] + dir[0] * 14.0,
+                            origin[1] + dir[1] * 14.0,
+                            origin[2] + dir[2] * 14.0,
+                        ];
+                        let _ = world.projectile_preview.spawn(
+                            &world.report,
+                            channel,
+                            world.player_entity as u64,
+                            origin,
+                            target,
+                        );
+                        if self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::PropHunt
+                            && self.multiplayer.prop_hunt.p2_team == multiplayer::game_modes::PropHuntTeam::Hunter
+                        {
+                            let hit_pt = [
+                                origin[0] + dir[0] * 4.0,
+                                origin[1] + dir[1] * 4.0,
+                                origin[2] + dir[2] * 4.0,
+                            ];
+                            let _ = self.multiplayer.prop_hunt.check_hunter_attack(
+                                hit_pt,
+                                2.4,
+                                Some(controller.player.position),
+                                false,
+                                &self.multiplayer.settings.prop_hunt,
+                            );
+                        }
+                    }
+                }
+                // Real P2 Spin Attack & Prop Hunt P2 actions
+                let p2_act = self.split.p2_last_actions;
+                if let Some(p2_ctrl) = &self.split.p2_controller {
+                    let p2_pos = p2_ctrl.player.position;
+                    let p2_yaw = p2_ctrl.player.yaw;
+                    if p2_act.spin_pressed
+                        && self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::PropHunt
+                        && self.multiplayer.prop_hunt.p2_team == multiplayer::game_modes::PropHuntTeam::Hunter
+                    {
+                        let _ = self.multiplayer.prop_hunt.check_hunter_attack(
+                            p2_pos,
+                            2.4,
+                            Some(controller.player.position),
+                            false,
+                            &self.multiplayer.settings.prop_hunt,
+                        );
+                    }
+                    if self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::PropHunt {
+                        if p2_act.morph_pressed {
+                            self.multiplayer
+                                .prop_hunt
+                                .cycle_p2_prop(1, &self.multiplayer.settings.prop_hunt);
+                        }
+                        if p2_act.lock_pressed {
+                            self.multiplayer.prop_hunt.p2_prop_locked =
+                                !self.multiplayer.prop_hunt.p2_prop_locked;
+                            self.multiplayer.prop_hunt.p2_locked_yaw = p2_yaw;
+                        }
+                        if p2_act.taunt_pressed {
+                            self.multiplayer.prop_hunt.trigger_taunt(p2_pos, "P2");
+                        }
+                    }
+                    self.multiplayer.sync_split_screen_slot(
+                        true,
+                        p2_pos,
+                        p2_ctrl.player.velocity,
+                        p2_yaw,
+                        p2_ctrl.player.grounded,
+                    );
+                }
+            } else if !self.split.active {
+                self.multiplayer.sync_split_screen_slot(false, [0.; 3], [0.; 3], 0., true);
+            }
+            if self.split.active {
+                self.split.update_p2_camera_distance(self.zoom, |target, dir, max| {
+                    world.camera_preview_distance(target, dir, max).unwrap_or(max)
+                });
+            }
+            if self.multiplayer.settings.player_collision {
+                self.multiplayer.resolve_remote_collisions(&mut controller.player);
+            }
+        }
+        // Game Mode Runtime Tick & Controls (Prop Hunt & GMod-style Sandbox)
+        if !self.paused && !self.multiplayer.wants_keyboard_input() {
+            match self.multiplayer.settings.game_mode {
+                multiplayer::game_modes::GameMode::PropHunt => {
+                    if mode_dt > 0.0 {
+                        self.multiplayer.prop_hunt.tick(
+                            mode_dt,
+                            &self.multiplayer.settings.prop_hunt,
+                            self.split.active,
+                            controller.player.position,
+                        );
+                    }
+                    if self.multiplayer.prop_hunt.is_hunter_blindfolded(true) {
+                        controller.player.velocity = [0.0; 3];
+                    }
+                    let (aim_morph, morph_next, morph_prev, toggle_lock, taunt_now) = ui.input(|i| {
+                        (
+                            i.key_pressed(egui::Key::E),
+                            i.key_pressed(egui::Key::CloseBracket),
+                            i.key_pressed(egui::Key::OpenBracket),
+                            i.key_pressed(egui::Key::R),
+                            i.key_pressed(egui::Key::Q),
+                        )
+                    });
+                    if self.multiplayer.prop_hunt.local_team == multiplayer::game_modes::PropHuntTeam::Prop {
+                        if aim_morph {
+                            let (sy, cy) = controller.camera_yaw.sin_cos();
+                            let (sp, cp) = controller.camera_pitch.sin_cos();
+                            let orbit_fwd = [-cy * cp, -sp, -sy * cp];
+                            let aim_fwd = world
+                                .published_camera_frame()
+                                .ok()
+                                .flatten()
+                                .map(|f| f.direction)
+                                .unwrap_or(orbit_fwd);
+                            let aim_eye = world
+                                .published_camera_frame()
+                                .ok()
+                                .flatten()
+                                .map(|f| f.eye)
+                                .unwrap_or([
+                                    controller.player.position[0] + cy * cp * self.zoom,
+                                    controller.player.position[1] + 1.1 + sp * self.zoom,
+                                    controller.player.position[2] + sy * cp * self.zoom,
+                                ]);
+                            if !self.multiplayer.prop_hunt.morph_to_aimed_world_prop(
+                                aim_eye,
+                                aim_fwd,
+                                &em1_world_handles,
+                                &world.draws,
+                                &self.multiplayer.settings.prop_hunt,
+                            ) {
+                                self.multiplayer
+                                    .prop_hunt
+                                    .cycle_local_prop(1, &self.multiplayer.settings.prop_hunt);
+                            }
+                        } else if morph_next {
+                            self.multiplayer
+                                .prop_hunt
+                                .cycle_local_prop(1, &self.multiplayer.settings.prop_hunt);
+                        } else if morph_prev {
+                            self.multiplayer
+                                .prop_hunt
+                                .cycle_local_prop(-1, &self.multiplayer.settings.prop_hunt);
+                        }
+                        // Resize Box3D player collision hull to match the disguised prop's real shape!
+                        let cur_pid = self.multiplayer.prop_hunt.local_prop_id;
+                        if cur_pid != 0 && cur_pid != self.multiplayer.prop_hunt.applied_hull_prop_id {
+                            if let Some(prop) = self.multiplayer.prop_hunt.prop_by_id(cur_pid) {
+                                let hull = prop.collision_hull();
+                                if world.collision.set_player_hull(&hull).is_ok() {
+                                    self.multiplayer.prop_hunt.applied_hull_prop_id = cur_pid;
+                                }
+                            }
+                        }
+                        if toggle_lock {
+                            self.multiplayer.prop_hunt.local_prop_locked =
+                                !self.multiplayer.prop_hunt.local_prop_locked;
+                            self.multiplayer.prop_hunt.local_locked_yaw = controller.player.yaw;
+                        }
+                        if taunt_now {
+                            let uname = self.multiplayer.username.clone();
+                            self.multiplayer
+                                .prop_hunt
+                                .trigger_taunt(controller.player.position, &uname);
+                        }
+                    } else if (requested_hose.is_some() || self.spin_preview_pending)
+                        && self.split.active
+                    {
+                        let p2_pos = self.split.p2_controller.as_ref().map(|c| c.player.position);
+                        let _ = self.multiplayer.prop_hunt.check_hunter_attack(
+                            controller.player.position,
+                            3.0,
+                            p2_pos,
+                            true,
+                            &self.multiplayer.settings.prop_hunt,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Step Sandbox mode (GMod Hold-Q Spawn Menu, 1-6 tools, solid colliding/breakable props,
+        // living animated NPC physics, existing level NPC/prop manipulation, and non-inverted Noclip)
+        {
+            match self.multiplayer.settings.game_mode {
+                multiplayer::game_modes::GameMode::PropHunt => {}
+                multiplayer::game_modes::GameMode::Sandbox => {
+                    let sb_dt = elapsed.min(0.05) as f32;
+                    self.multiplayer.sandbox.tick_timers(sb_dt);
+                    if self.multiplayer.settings.sandbox.infinite_brush {
+                        world.ammo.policy.infinite = true;
+                        if let Some(inv) = world.ammo.inventory.as_mut() {
+                            for ch in 0..2 {
+                                if let Some(max) = inv.maxima[ch] {
+                                    inv.amounts[ch] = max;
+                                }
+                            }
+                        }
+                    }
+                    // Step 30Hz physics for spawned props, living NPCs, debris, and player-vs-prop solid collision!
+                    if stepped_ticks > 0 {
+                        for _ in 0..stepped_ticks {
+                            self.multiplayer.sandbox.step_physics(
+                                &world.collision,
+                                STEP,
+                                &mut self.multiplayer.characters,
+                            );
+                            if !self.multiplayer.sandbox.noclip {
+                                if self.multiplayer.sandbox.resolve_player_vs_objects(&mut controller.player) {
+                                    world.entities[world.player_entity]
+                                        .set_controller_pose(controller.player.position, controller.player.yaw);
+                                }
+                            }
+                        }
+                    }
+                    let kb_busy = ui.ctx().egui_wants_keyboard_input() || self.multiplayer.wants_keyboard_input();
+                    let (q_down, tab_press, v_press, g_press, z_press, r_down, dist_in, dist_out, lmb_click, rmb_click, tool_key, move_xy, up_down, sprint) =
+                        ui.input(|i| {
+                            let mx = (i.key_down(egui::Key::D) as i32 - i.key_down(egui::Key::A) as i32) as f32;
+                            let my = (i.key_down(egui::Key::W) as i32 - i.key_down(egui::Key::S) as i32) as f32;
+                            let ud = (i.key_down(egui::Key::Space) as i32 - (i.key_down(egui::Key::C) || i.modifiers.ctrl) as i32) as f32;
+                            let tk = if i.key_pressed(egui::Key::Num1) { Some(multiplayer::game_modes::SandboxTool::Physgun) }
+                                else if i.key_pressed(egui::Key::Num2) { Some(multiplayer::game_modes::SandboxTool::Brush) }
+                                else if i.key_pressed(egui::Key::Num3) { Some(multiplayer::game_modes::SandboxTool::Remover) }
+                                else if i.key_pressed(egui::Key::Num4) { Some(multiplayer::game_modes::SandboxTool::Duplicator) }
+                                else if i.key_pressed(egui::Key::Num5) { Some(multiplayer::game_modes::SandboxTool::Resizer) }
+                                else if i.key_pressed(egui::Key::Num6) { Some(multiplayer::game_modes::SandboxTool::NpcAiToggle) }
+                                else { None };
+                            (
+                                i.key_down(egui::Key::Q),
+                                i.key_pressed(egui::Key::Tab),
+                                i.key_pressed(egui::Key::V),
+                                i.key_pressed(egui::Key::G),
+                                i.key_pressed(egui::Key::Z),
+                                i.key_down(egui::Key::R),
+                                i.key_down(egui::Key::OpenBracket),
+                                i.key_down(egui::Key::CloseBracket),
+                                i.pointer.primary_clicked(),
+                                i.pointer.secondary_clicked(),
+                                tk,
+                                [mx, my],
+                                ud,
+                                i.modifiers.shift,
+                            )
+                        });
+                    if !kb_busy {
+                        if tab_press {
+                            self.multiplayer.sandbox.menu_pinned = !self.multiplayer.sandbox.menu_pinned;
+                            self.multiplayer.sandbox.menu_open = self.multiplayer.sandbox.menu_pinned;
+                        } else if !self.multiplayer.sandbox.menu_pinned {
+                            // Classic GMod Hold-Q Spawn Menu!
+                            self.multiplayer.sandbox.menu_open = q_down;
+                        }
+                        if let Some(tk) = tool_key {
+                            self.multiplayer.sandbox.tool = tk;
+                        }
+                        if v_press && self.multiplayer.settings.sandbox.allow_noclip {
+                            self.multiplayer.sandbox.noclip = !self.multiplayer.sandbox.noclip;
+                            controller.motion_enabled = !self.multiplayer.sandbox.noclip;
+                        }
+                        if z_press {
+                            self.multiplayer.sandbox.undo_last();
+                        }
+                    }
+                    let (sy, cy) = controller.camera_yaw.sin_cos();
+                    let (sp, cp) = controller.camera_pitch.sin_cos();
+                    let orbit_fwd = [-cy * cp, -sp, -sy * cp];
+                    let active_fwd = if self.multiplayer.sandbox.noclip {
+                        orbit_fwd
+                    } else {
+                        world
+                            .published_camera_frame()
+                            .ok()
+                            .flatten()
+                            .map(|f| f.direction)
+                            .unwrap_or(orbit_fwd)
+                    };
+                    if self.multiplayer.sandbox.noclip && !kb_busy {
+                        multiplayer::game_modes::SandboxRuntime::step_noclip_from_forward(
+                            &mut controller.player.position,
+                            &mut controller.player.velocity,
+                            active_fwd,
+                            move_xy,
+                            up_down,
+                            sprint,
+                            sb_dt,
+                        );
+                        controller.player.previous = controller.player.position;
+                        world.entities[world.player_entity]
+                            .set_controller_pose(controller.player.position, controller.player.yaw);
+                    }
+                    let eye = world
+                        .published_camera_frame()
+                        .ok()
+                        .flatten()
+                        .filter(|_| !self.multiplayer.sandbox.noclip)
+                        .map(|f| f.eye)
+                        .unwrap_or([
+                            controller.player.position[0] + cy * cp * self.zoom,
+                            controller.player.position[1] + 1.1 + sp * self.zoom,
+                            controller.player.position[2] + sy * cp * self.zoom,
+                        ]);
+                    let tool = self.multiplayer.sandbox.tool;
+                    let menu_closed = !self.multiplayer.sandbox.menu_open;
+                    let sb_cfg = self.multiplayer.settings.sandbox.clone();
+                    let owner = self.multiplayer.local_player_id().unwrap_or(0);
+                    if menu_closed && !kb_busy {
+                        if g_press || (lmb_click && tool == multiplayer::game_modes::SandboxTool::Physgun) {
+                            if self.multiplayer.sandbox.grabbed.is_some() {
+                                self.multiplayer.sandbox.grabbed = None;
+                            } else if let Some((target, dist)) =
+                                self.multiplayer.sandbox.pick_target(eye, active_fwd, 28.0, &em1_world_handles)
+                            {
+                                self.multiplayer.sandbox.grabbed = Some(target);
+                                self.multiplayer.sandbox.grab_distance = dist.clamp(2.0, 24.0);
+                            }
+                        } else if rmb_click && self.multiplayer.sandbox.grabbed.is_some() {
+                            self.multiplayer.sandbox.toggle_freeze_grabbed();
+                        } else if (lmb_click || rmb_click)
+                            && matches!(
+                                tool,
+                                multiplayer::game_modes::SandboxTool::Remover
+                                    | multiplayer::game_modes::SandboxTool::Duplicator
+                                    | multiplayer::game_modes::SandboxTool::Resizer
+                                    | multiplayer::game_modes::SandboxTool::NpcAiToggle
+                            )
+                        {
+                            if let Some((target, _)) =
+                                self.multiplayer.sandbox.pick_target(eye, active_fwd, 28.0, &em1_world_handles)
+                            {
+                                self.multiplayer.sandbox.apply_tool_on_target(
+                                    target,
+                                    rmb_click,
+                                    &em1_world_handles,
+                                    &world.draws,
+                                    owner,
+                                    &sb_cfg,
+                                );
+                            }
+                        } else if tool == multiplayer::game_modes::SandboxTool::Brush {
+                            if let Some(ink) = raw_requested_hose {
+                                self.multiplayer.sandbox.apply_brush_at(eye, active_fwd, ink == 1);
+                            }
+                        }
+                    }
+                    if self.multiplayer.sandbox.grabbed.is_some() {
+                        let rot = if r_down { 2.4 * sb_dt } else { 0.0 };
+                        let dd = ((dist_out as i32 - dist_in as i32) as f32) * 8.0 * sb_dt;
+                        self.multiplayer.sandbox.update_physgun(
+                            eye,
+                            active_fwd,
+                            rot,
+                            dd,
+                            sb_dt,
+                            &em1_world_handles,
+                        );
+                    }
+                    // Keep real Havok collision bodies synced with every moved, rotated, removed, or undone level object!
+                    self.multiplayer.sandbox.sync_world_collisions(|eid, offset, rot, present| {
+                        if world.collision.has_owner(eid) {
+                            let _ = world.collision.set_owner_in_world(eid, present);
+                            if present {
+                                let _ = world.collision.set_owner_transform(eid, offset, rot);
+                            }
+                        }
+                    });
+                }
+                multiplayer::game_modes::GameMode::CampaignCoop => {}
+            }
+        }
         let position = controller.presentation_position();
         let player = &controller.player;
         self.camera.yaw = controller.camera_yaw;
@@ -3928,7 +5440,7 @@ impl Engine {
         // Every view-dependent consumer must use the camera actually presented.
         // Retaining the authored frame here made render probes/debug picking
         // inspect a different room while an asset-focused camera was displayed.
-        let authored_camera = authored_camera.filter(|_| !inspection_camera);
+        let authored_camera = authored_camera.filter(|_| !inspection_camera && !self.multiplayer.sandbox.noclip);
         self.camera.distance = if authored_camera.is_some() && !inspection_camera {
             self.zoom
         } else {
@@ -3974,8 +5486,21 @@ impl Engine {
         #[cfg(feature = "blotworx-ui-render")]
         if !self.diagnostic_serial_hud {
             if let Some(hud) = &mut self.hud {
+                let hud_merged = world.story_runtime.dialogue.is_some()
+                    || world.screen_fade.hide_gameplay_hud
+                    || self.movie.is_some();
+                let full_hud_rect = ui.available_rect_before_wrap();
+                let hud_rect = if (self.split.active || self.split_screen) && !hud_merged {
+                    if self.split.horizontal {
+                        egui::Rect::from_min_max(full_hud_rect.min, egui::pos2(full_hud_rect.max.x, full_hud_rect.center().y - 1.0))
+                    } else {
+                        egui::Rect::from_min_max(full_hud_rect.min, egui::pos2(full_hud_rect.center().x - 1.0, full_hud_rect.max.y))
+                    }
+                } else {
+                    full_hud_rect
+                };
                 if let Err(error) =
-                    hud.prepare(ui.available_rect_before_wrap(), ui.ctx().pixels_per_point(), world, controller.ticks,
+                    hud.prepare(hud_rect, ui.ctx().pixels_per_point(), world, controller.ticks,
                         self.pause_menu_opened.map(|opened| opened.elapsed().as_secs_f64()), std::mem::take(&mut pause_input), hud_cursor)
                 {
                     self.error = Some(format!("Gameplay HUD preparation: {error:#}"));
@@ -4148,7 +5673,7 @@ impl Engine {
         record_phase(&mut self.frame_phases, "lighting_cpu", lighting_started);
         // Filter only after animation/attachment updates, which use stable draw
         // indices. Geometry stays owned by World so surfaces can be restored.
-        let mut draw_index = 0;
+        let draw_index = 0;
         if let Err(error) = world.apply_model_constant_colors(&mut draws) {
             self.error = Some(format!("Model color publication: {error:#}"));
             self.paused = true;
@@ -4164,7 +5689,7 @@ impl Engine {
         }
         let projector_started = Instant::now();
         if self.retail_lighting && !self.diagnostic_no_model_shadow {
-            match world.prepare_model_shadow(&mut draws, brush_range) {
+            match world.prepare_model_shadow(&mut draws, brush_range.clone()) {
                 Ok(frame) => {
                     self.camera.model_shadow = if self.retail_lighting { frame } else { None }
                 }
@@ -4282,8 +5807,245 @@ impl Engine {
                 );
                 viewport3d::look_at_matrix(eye, self.camera.camera_target, [0., 1., 0.])
             });
+        // Merge split-screen to full screen during cinematics, pre-rendered movies, or shared dialogue
+        let merged_fullscreen = world.story_runtime.dialogue.is_some()
+            || world.screen_fade.hide_gameplay_hud
+            || self.movie.is_some();
+        let split_p2_state = self.split.active.then(|| {
+            self.split.p2_controller.as_ref().map(|p2| {
+                let vx = p2.player.velocity[0];
+                let vz = p2.player.velocity[2];
+                let speed = (vx * vx + vz * vz).sqrt();
+                let clip_hash = world.player_animations.locomotion_clip_hash(
+                    speed,
+                    p2.player.grounded,
+                    p2.player.velocity[1],
+                );
+                let flags = self.split.p2_flags();
+                (
+                    p2.player.position,
+                    p2.player.yaw,
+                    clip_hash,
+                    self.split.p2_anim_time,
+                    flags,
+                )
+            })
+        }).flatten();
+        let p1_lit_player_templates: Vec<(usize, viewport3d::GpuDrawCommand)> = if split_p2_state.is_some() {
+            world
+                .player_draws
+                .iter()
+                .filter_map(|&idx| draws.get(idx).cloned().map(|d| (idx, d)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut p2_draws_opt: Option<Vec<viewport3d::GpuDrawCommand>> =
+            if self.split.active && !merged_fullscreen {
+                let mut p2_draws = draws.clone();
+                let (p2_ear_camera, p2_view, p2_eye, p2_right, p2_up) = self.split.p2_ear_camera();
+                // Re-skin P1 Mickey's ears specifically for P2's camera so P1's ears billboard
+                // authentically when viewed through Player 2's viewport.
+                if let (Some(preview), Some(ear_settings)) =
+                    (self.authored_preview.as_ref(), world.report.ear_settings.as_ref())
+                {
+                    if self.split.p2_view_p1_ears.is_none() {
+                        self.split.p2_view_p1_ears =
+                            ears::Pose::new(&world.player_animations.rig.bones).ok();
+                    }
+                    if let Some(p1_ears_for_p2) = self.split.p2_view_p1_ears.as_mut() {
+                        let _ = p1_ears_for_p2
+                            .animation_events(&world.player_behavior, &preview.delivered_events);
+                        let p1_actor = world
+                            .player_draws
+                            .first()
+                            .and_then(|&idx| p2_draws.get(idx))
+                            .map(|d| d.trans_mat)
+                            .unwrap_or_else(|| {
+                                world.entities[world.player_entity]
+                                    .controller_matrix(player.position, player.yaw)
+                            });
+                        let _ = p1_ears_for_p2.update(
+                            ear_settings,
+                            &preview.pose,
+                            p1_actor,
+                            p2_ear_camera,
+                        );
+                        if let Ok(p1_pose_for_p2) =
+                            skin::model_pose(&preview.pose, p1_ears_for_p2.overrides.as_slice())
+                        {
+                            let _ = clip_preview::apply_model_pose(world, &p1_pose_for_p2, &mut p2_draws);
+                        }
+                    }
+                }
+                let _ = world.apply_model_camera_transforms(&mut p2_draws, p2_eye, p2_right, p2_up);
+                if self.retail_lighting {
+                    world.apply_spherical_lighting(&mut p2_draws, &p2_view);
+                }
+                let p2_lit_templates: Vec<(usize, viewport3d::GpuDrawCommand)> = world
+                    .player_draws
+                    .iter()
+                    .filter_map(|&idx| p2_draws.get(idx).cloned().map(|d| (idx, d)))
+                    .collect();
+                self.multiplayer
+                    .apply_player_draws(world, &mut p2_draws, p2_ear_camera, &p2_view);
+                if let Some((p2_pos, p2_yaw, p2_clip_hash, p2_anim_time, p2_flags)) = split_p2_state {
+                    self.multiplayer.append_split_p2_draws(
+                        world,
+                        &p2_lit_templates,
+                        &mut self.split.p2_view_p2_ears,
+                        p2_ear_camera,
+                        &p2_view,
+                        p2_pos,
+                        p2_yaw,
+                        p2_clip_hash,
+                        p2_anim_time,
+                        p2_flags,
+                        &mut p2_draws,
+                    );
+                }
+                let p1_speed = (player.velocity[0].powi(2) + player.velocity[2].powi(2)).sqrt();
+                let p1_spin = self.spin_preview_pending
+                    || self.authored_preview.as_ref().is_some_and(|p| p.spin_lifecycle.active);
+                let live_anim_time = controller.ticks as f32 * STEP;
+                let mut p1_brush_draws: Vec<usize> = brush_range.clone().map(|r| r.collect()).unwrap_or_default();
+                if let Ok(Some(child)) = world.child_entity_by_name(world.player_entity, "magicbrush") {
+                    p1_brush_draws.extend(world.entities[child].draws.clone());
+                }
+                let live_pose_ref = self.authored_preview.as_ref().map(|p| p.pose.as_slice());
+                let mickey_ref = Some(world.player_animations.rig.bones.as_slice());
+                if self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::Sandbox {
+                    self.multiplayer.sandbox.apply_world_edits_to_draws(&em1_world_handles, &mut p2_draws);
+                }
+                let _ = self.multiplayer.apply_local_mode_and_character_em1(
+                    &world.player_draws,
+                    &p1_brush_draws,
+                    position,
+                    player.yaw,
+                    p1_speed,
+                    player.grounded,
+                    p1_spin,
+                    live_anim_time,
+                    live_pose_ref,
+                    mickey_ref,
+                    &mut p2_draws,
+                );
+                let mut p2_idx = 0usize;
+                p2_draws.retain(|draw| {
+                    let visible = !world.hidden_jigsaw_draws.contains(&p2_idx)
+                        && !world.hidden_entity_draws.contains(&p2_idx)
+                        && !world.removed_draws.contains(&p2_idx)
+                        && !draw
+                            .material
+                            .as_ref()
+                            .and_then(|material| material.shader.as_deref())
+                            .is_some_and(|shader| shader.eq_ignore_ascii_case("SPL_hiddenSurface"))
+                        && !world.level_streams.culled_draws.contains(&p2_idx);
+                    p2_idx += 1;
+                    visible
+                });
+                if !self.capture_hide_decals {
+                    let _ = self.splat_preview.append(&mut p2_draws);
+                }
+                if let Some(effect) = &world.particle_asset_preview {
+                    let _ = effect.particles.append(p2_right, p2_up, &mut p2_draws);
+                }
+                for (&entity, drip) in &world.scene_particles.drips {
+                    if world.hidden_entities.contains(&entity)
+                        || world.removed_entities.contains(&entity)
+                        || !world.entity_scene_active(entity)
+                    {
+                        continue;
+                    }
+                    let _ = drip.ribbon.append(p2_right, p2_up, &mut p2_draws);
+                }
+                for (&entity, effect) in &world.scene_particles.live {
+                    if world.hidden_entities.contains(&entity)
+                        || world.removed_entities.contains(&entity)
+                    {
+                        continue;
+                    }
+                    let _ = effect.particles.append(p2_right, p2_up, &mut p2_draws);
+                }
+                for (&entity, effect) in &world.named_fx.live {
+                    if world.hidden_entities.contains(&entity) {
+                        continue;
+                    }
+                    let _ = effect.append(
+                        &world.entities[entity],
+                        p2_eye,
+                        p2_right,
+                        p2_up,
+                        &world.report.spherical_lights,
+                        &mut p2_draws,
+                    );
+                }
+                Some(p2_draws)
+            } else {
+                None
+            };
         self.multiplayer
             .apply_player_draws(world, &mut draws, mp_ear_camera, &mp_view);
+        if let Some((p2_pos, p2_yaw, p2_clip_hash, p2_anim_time, p2_flags)) = split_p2_state {
+            self.multiplayer.append_split_p2_draws(
+                world,
+                &p1_lit_player_templates,
+                &mut self.split.p1_view_p2_ears,
+                mp_ear_camera,
+                &mp_view,
+                p2_pos,
+                p2_yaw,
+                p2_clip_hash,
+                p2_anim_time,
+                p2_flags,
+                &mut draws,
+            );
+        }
+        let p1_speed_cur = (player.velocity[0].powi(2) + player.velocity[2].powi(2)).sqrt();
+        let p1_spin_cur = self.spin_preview_pending
+            || self.authored_preview.as_ref().is_some_and(|p| p.spin_lifecycle.active);
+        let live_anim_time_p1 = controller.ticks as f32 * STEP;
+        let mut p1_brush_draws_cur: Vec<usize> = brush_range.clone().map(|r| r.collect()).unwrap_or_default();
+        if let Ok(Some(child)) = world.child_entity_by_name(world.player_entity, "magicbrush") {
+            p1_brush_draws_cur.extend(world.entities[child].draws.clone());
+        }
+        let live_pose_p1 = self.authored_preview.as_ref().map(|p| p.pose.as_slice());
+        let mickey_ref_p1 = Some(world.player_animations.rig.bones.as_slice());
+        if self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::Sandbox {
+            self.multiplayer.sandbox.apply_world_edits_to_draws(&em1_world_handles, &mut draws);
+        }
+        match self.multiplayer.apply_local_mode_and_character_em1(
+            &world.player_draws,
+            &p1_brush_draws_cur,
+            position,
+            player.yaw,
+            p1_speed_cur,
+            player.grounded,
+            p1_spin_cur,
+            live_anim_time_p1,
+            live_pose_p1,
+            mickey_ref_p1,
+            &mut draws,
+        ) {
+            multiplayer::P1SwapOutcome::DisguisedProp => {
+                // Disguised Props cast NO player drop shadow (prevents Hunters spotting fakes!)
+                self.camera.model_shadow = None;
+                if self.split.active {
+                    self.split.p2_camera.model_shadow = None;
+                }
+            }
+            multiplayer::P1SwapOutcome::CustomCharacter { range } => {
+                multiplayer::Multiplayer::apply_shadow_override(
+                    &mut self.camera.model_shadow,
+                    &draws,
+                    range,
+                );
+                if self.split.active {
+                    self.split.p2_camera.model_shadow = self.camera.model_shadow.clone();
+                }
+            }
+            multiplayer::P1SwapOutcome::None => {}
+        }
         let mut draw_index = 0usize;
         draws.retain(|draw| {
             let visible = !world.hidden_jigsaw_draws.contains(&draw_index)
@@ -4291,7 +6053,7 @@ impl Engine {
                 && !world.removed_draws.contains(&draw_index)
                 && !draw.material.as_ref().and_then(|material| material.shader.as_deref())
                     .is_some_and(|shader| shader.eq_ignore_ascii_case("SPL_hiddenSurface"))
-                && !world.demo_story.scene.culled_draws.contains(&draw_index);
+                && !world.level_streams.culled_draws.contains(&draw_index);
             draw_index += 1;
             visible
         });
@@ -4370,20 +6132,45 @@ impl Engine {
             "presentation_including_projector",
             presentation_started,
         );
-        self.camera.finish=self.preferences.grade();
+        self.camera.finish=self.preferences.grade_for_scene(&world.report.level);
         self.camera.smooth_textures = self.preferences.smooth_textures;
-        self.camera.surfaces=self.preferences.surface();
+        self.camera.surfaces=self.preferences.surface_for_scene(&world.report.level);
         self.camera.fov_degrees=self.preferences.fov;
         self.camera.pixel_probe=if self.capture_tick.is_some_and(|tick|controller.ticks>=tick.saturating_sub(2)){self.render_probe}else{None};
+        if self.split.active {
+            // Sync ALL camera/shadow/culling/graphics state from P1 so P2 renders the full world identically.
+            self.split.sync_camera_from(&self.camera);
+        }
         let render_lights=if self.camera.surfaces.mode!=0 {match world.enhanced_scene_lights(self.camera.surfaces.mode){Ok(l)=>l,Err(e)=>{self.error=Some(format!("Lighting: {e:#}"));self.paused=true;return;}}}else{world.lights.clone()};
-        let (rect, response, view_projection, eye) = viewport3d::render_viewport(
-            ui,
-            &mut self.camera,
-            draws,
-            debug_lines,
-            render_lights,
-            false,
-        );
+        let full_rect = ui.available_rect_before_wrap();
+        let (p1_rect, p2_rect) = self.split.viewport_rects(full_rect, merged_fullscreen);
+        if p2_rect.is_none() {
+            p2_draws_opt = None;
+        }
+        let p2_lines_opt = p2_rect.map(|_| debug_lines.clone());
+        let p2_lights_opt = p2_rect.map(|_| render_lights.clone());
+        let (rect, response, view_projection, eye) = if p2_rect.is_some() {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(p1_rect), |ui| {
+                viewport3d::render_viewport(ui, &mut self.camera, draws, debug_lines, render_lights, false)
+            }).inner
+        } else {
+            viewport3d::render_viewport(
+                ui,
+                &mut self.camera,
+                draws,
+                debug_lines,
+                render_lights,
+                false,
+            )
+        };
+        if let (Some(p2_r), Some(p2_draws), Some(p2_lines), Some(p2_lights)) =
+            (p2_rect, p2_draws_opt, p2_lines_opt, p2_lights_opt)
+        {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(p2_r), |ui| {
+                viewport3d::render_viewport(ui, &mut self.split.p2_camera, p2_draws, p2_lines, p2_lights, false);
+            });
+            self.split.draw_p2_hud(ui, full_rect, p2_r, "P2 Mickey");
+        }
         #[cfg(feature = "blotworx-ui-render")]
         if let Some(hud) = &mut self.hud {
             let result = (|| -> Result<()> {
@@ -4412,6 +6199,63 @@ impl Engine {
         let missing_game_hud = true;
         if missing_game_hud {
             world.ability_hud_requests.clear();
+            if !self.root.is_empty() {
+                native_ui::set_em1_root(ui.ctx(), std::path::Path::new(&self.root));
+            }
+            let hud_snap = native_ui::em1_snapshot(world);
+            if self.preferences.hud && self.pause_menu_opened.is_none() {
+                native_ui::draw_gameplay_hud(ui, rect, &hud_snap);
+            }
+            if self.pause_menu_opened.is_some() {
+                let profile_name = match self.preferences.profile {
+                    options_menu::Profile::Classic => "Classic",
+                    options_menu::Profile::ClassicPlus => "Classic+",
+                    options_menu::Profile::Remix => "Remix",
+                };
+                let area = world
+                    .report
+                    .level
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&world.report.level)
+                    .trim_end_matches(".Level")
+                    .trim_end_matches(".level")
+                    .replace('_', " ");
+                if let Some(action) = native_ui::draw_pause_menu(
+                    ui.ctx(),
+                    "EPIC MICKEY",
+                    &area,
+                    launcher::is_hosted(ui.ctx()),
+                    profile_name,
+                    Some(&hud_snap),
+                    &mut self.native_pause_selected,
+                    self.pad_edges,
+                ) {
+                    match action {
+                        native_ui::PauseAction::Resume => {
+                            self.pause_menu_opened = None;
+                        }
+                        native_ui::PauseAction::CycleProfile => {
+                            self.preferences.profile = match self.preferences.profile {
+                                options_menu::Profile::Classic => options_menu::Profile::ClassicPlus,
+                                options_menu::Profile::ClassicPlus => options_menu::Profile::Remix,
+                                options_menu::Profile::Remix => options_menu::Profile::Classic,
+                            };
+                            let _ = self.preferences.save();
+                        }
+                        native_ui::PauseAction::LevelSelect => {
+                            launcher::open_em1_levels(ui.ctx());
+                        }
+                        native_ui::PauseAction::OpenSettings => {
+                            self.pause_menu_opened = None;
+                            self.options_open = true;
+                        }
+                        native_ui::PauseAction::ExitToLauncher => {
+                            launcher::exit_game(ui.ctx());
+                        }
+                    }
+                }
+            }
         }
         // Scripted HideHud only owns the Flash HUD. The world prompt follows the
         // native interaction target, which already excludes dialogue and input locks.
@@ -4427,19 +6271,10 @@ impl Engine {
             None
         };
         if requested_hose.is_some() && (missing_game_hud || !self.preferences.hud)
-            && (!world.demo_story.enabled || world.demo_story.reticle_visible)
+            && world.story_runtime.reticle_visible
             && !world.screen_fade.hide_gameplay_hud
         {
-            let color = if requested_hose == Some(0) {
-                egui::Color32::from_rgb(90, 160, 255)
-            } else {
-                egui::Color32::from_rgb(100, 200, 65)
-            };
-            ui.painter().with_clip_rect(rect).circle_stroke(
-                aim_pointer,
-                5.,
-                egui::Stroke::new(1.5, color),
-            );
+            native_ui::draw_brush_reticle(ui, rect, aim_pointer, requested_hose == Some(0));
         }
         self.debug.clear_pointer();
         if self.debug.open {
@@ -4512,8 +6347,8 @@ impl Engine {
         }
         if world.screen_fade.opacity > 0. {
             let alpha = (world.screen_fade.opacity.min(1.) * 255.).round() as u8;
-            ui.painter().with_clip_rect(rect).rect_filled(
-                rect,
+            ui.painter().with_clip_rect(full_rect).rect_filled(
+                full_rect,
                 0.,
                 egui::Color32::from_black_alpha(alpha),
             );
@@ -4524,7 +6359,7 @@ impl Engine {
             let p_yaw = player.yaw;
             let p_grounded = player.grounded;
             let p_spinning = self.spin_preview_pending
-                || world.spin_ribbon.is_some();
+                || self.authored_preview.as_ref().is_some_and(|p| p.spin_lifecycle.active);
             let (anim_clip_hash, anim_time) =
                 animation_resources::Resources::active_clip_and_time(&world.player_graph);
             self.multiplayer.tick(
@@ -4544,6 +6379,66 @@ impl Engine {
             self.multiplayer.sync_world(world, position);
             self.multiplayer
                 .draw_overlays(ui, rect, &view_projection, position);
+            match self.multiplayer.settings.game_mode {
+                multiplayer::game_modes::GameMode::PropHunt => {
+                    self.multiplayer.prop_hunt.draw_hud(ui, rect, true);
+                    if let Some(p2_r) = p2_rect {
+                        self.multiplayer.prop_hunt.draw_hud(ui, p2_r, false);
+                    }
+                }
+                multiplayer::game_modes::GameMode::Sandbox => {
+                    let (sy, cy) = controller.camera_yaw.sin_cos();
+                    let (sp, cp) = controller.camera_pitch.sin_cos();
+                    let orbit_fwd = [-cy * cp, -sp, -sy * cp];
+                    let aim_fwd = if self.multiplayer.sandbox.noclip {
+                        orbit_fwd
+                    } else {
+                        world
+                            .published_camera_frame()
+                            .ok()
+                            .flatten()
+                            .map(|f| f.direction)
+                            .unwrap_or(orbit_fwd)
+                    };
+                    let aim_eye = world
+                        .published_camera_frame()
+                        .ok()
+                        .flatten()
+                        .filter(|_| !self.multiplayer.sandbox.noclip)
+                        .map(|f| f.eye)
+                        .unwrap_or([
+                            position[0] + cy * cp * self.zoom,
+                            position[1] + 1.1 + sp * self.zoom,
+                            position[2] + sy * cp * self.zoom,
+                        ]);
+                    let fallback_spawn = [position[0] + aim_fwd[0] * 3.0, position[1] + 0.1, position[2] + aim_fwd[2] * 3.0];
+                    let spawn_pos = multiplayer::game_modes::SandboxRuntime::aim_spawn_position(
+                        &world.collision,
+                        aim_eye,
+                        aim_fwd,
+                        fallback_spawn,
+                        18.0,
+                    );
+                    let owner = self.multiplayer.local_player_id().unwrap_or(0);
+                    let mut cfg = self.multiplayer.settings.sandbox.clone();
+                    let egui_ctx = ui.ctx().clone();
+                    self.multiplayer.sandbox.draw_ui(
+                        &egui_ctx,
+                        ui,
+                        rect,
+                        spawn_pos,
+                        player.yaw,
+                        owner,
+                        &mut cfg,
+                        &mut self.multiplayer.characters,
+                    );
+                    if cfg != self.multiplayer.settings.sandbox {
+                        self.multiplayer.settings.sandbox = cfg;
+                        self.multiplayer.broadcast_lobby_settings();
+                    }
+                }
+                multiplayer::game_modes::GameMode::CampaignCoop => {}
+            }
             if let Some(target_level) = self.multiplayer.take_requested_level_switch() {
                 self.level = target_level;
                 self.load(ui.ctx());
@@ -4585,11 +6480,24 @@ impl Engine {
                 }
             }
             ui.horizontal(|ui| {
-                ui.label("Level");
+                ui.label("Save Slot");
                 ui.add_enabled_ui(self.receiver.is_none(), |ui| {
+                    for slot in 0..3 {
+                        if ui
+                            .selectable_label(self.save_slot == slot, format!("Slot {}", slot + 1))
+                            .clicked()
+                        {
+                            self.save_slot = slot;
+                        }
+                    }
                     if ui.button("Continue checkpoint").clicked() {
                         self.continue_checkpoint(ui.ctx());
                     }
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.label("Level");
+                ui.add_enabled_ui(self.receiver.is_none(), |ui| {
                     if ui.button("Open levelâ€¦").clicked() {
                         if let Some(path) = crate::file_dialog::FileDialog::new()
                             .add_filter("Epic Mickey level", &["level"])
@@ -4601,7 +6509,7 @@ impl Engine {
                             self.load(ui.ctx());
                         }
                     }
-                    egui::ComboBox::from_id_salt("demo_level_picker")
+                    egui::ComboBox::from_id_salt("level_picker")
                         .width(320.)
                         .selected_text(&self.level)
                         .show_ui(ui, |ui| {
@@ -4657,6 +6565,19 @@ impl Engine {
             } else if let Some(world) = &self.world {
                 ui.small(format!("Loaded: {}", world.report.level));
             }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button(if self.split.active { "Leave Local Split-Screen (F7)" } else { "Join Local Split-Screen P2 (F7)" }).clicked() {
+                    if self.split.active {
+                        self.split.leave();
+                        self.split_screen = false;
+                    } else if let (Some(world), Some(ctrl)) = (&self.world, &self.controller) {
+                        self.split.join(ctrl.player.position, ctrl.player.yaw, world.report.motion.clone(), self.preferences.fov);
+                        self.split_screen = true;
+                    }
+                }
+                ui.checkbox(&mut self.split.horizontal, "Horizontal Split");
+            });
 
                    },
                    3=>{
@@ -4671,12 +6592,9 @@ impl Engine {
                             .on_hover_text("Grants brush, blast and spin. Scripted restrictions still apply.")
                             .clicked()
                         {
-                            if let Err(error) = world.enable_demo_abilities() {
+                            if let Err(error) = world.unlock_all_abilities() {
                                 self.error = Some(format!("Unlock abilities: {error:#}"));
                             }
-                        }
-                        if world.demo_story.npc_fallback.enabled {
-                            ui.weak("Temporary NPC navigation enabled");
                         }
                     }
                    }
@@ -4773,6 +6691,7 @@ impl eframe::App for Engine {
                                 self.preview_entry = None;
                             }
                         }
+                        let initial_camera_yaw = controller.camera_yaw;
                         self.ear_pose = Some(ear_pose);
                         self.authored_preview = Some(authored_preview);
                         self.controller = Some(controller);
@@ -4786,7 +6705,7 @@ impl eframe::App for Engine {
                         self.paused = false;
                         self.pause_menu_opened = None;
                         self.playback_pause = None;
-                        self.camera.yaw = 1.6;
+                        self.camera.yaw = initial_camera_yaw;
                         self.camera.pitch = 0.28;
                         self.zoom = 5.;
                         if let Some(preview) = &mut self.clip_preview {
@@ -5087,7 +7006,7 @@ impl eframe::App for Engine {
         if let Some(hud) = &mut self.hud {
             let (resume, quit) = hud.take_pause_exit();
             if resume { self.pause_menu_opened = None; }
-            if quit { ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close); }
+            if quit { launcher::exit_game(ui.ctx()); }
         }
         if let Some((_, remaining)) = &mut self.playback_pause {
             if *remaining > 0 && !self.capture_requested {
@@ -5114,6 +7033,11 @@ impl eframe::App for Engine {
             } else if self.world.is_some() && self.receiver.is_none()
                 && (self.pause_menu_opened.is_none() || start || !self.original_pause_available()) {
                 self.pause_menu_opened = self.pause_menu_opened.is_none().then(Instant::now);
+                if escape {
+                    ui.ctx().input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+                    });
+                }
                 #[cfg(feature = "blotworx-ui-render")]
                 { self.pause_pointer = Default::default(); }
                 self.jump_pending = false;
@@ -5143,7 +7067,7 @@ impl eframe::App for Engine {
         } else {
             self.draw_options(ui.ctx());
             if self.details {
-                egui::Window::new("Level report").open(&mut self.details).resizable(true).default_width(530.).show(ui.ctx(),|ui|{if let Some(w)=&self.world{egui::ScrollArea::vertical().max_height(550.).show(ui,|ui|{ui.label(format!("{} entities Â· {} meshes Â· {} triangles Â· {} collision triangles",w.report.placed_entities,w.report.meshes,w.report.render_triangles,w.report.collision_triangles));ui.label(format!("Authored spawn: {:?}",w.report.spawn));ui.label(format!("Global definitions applied: {}",w.report.global_overrides));if ui.button("Export reportâ€¦").clicked(){if let Some(path)=crate::file_dialog::FileDialog::new().set_file_name("blotworx-report.json").save_file(){if let Err(e)=std::fs::write(path,serde_json::to_vec_pretty(&w.report).unwrap_or_default()){self.error=Some(e.to_string())}}}ui.separator();for line in &w.report.unsupported{ui.label(line);}ui.collapsing("Asset / material warnings",|ui|{for line in &w.report.warnings{ui.label(line);}});ui.collapsing("Components",|ui|{for (name,count) in &w.report.components{ui.label(format!("{count} Ã— {name}"));}});});}});
+                egui::Window::new("Level report").open(&mut self.details).resizable(true).default_width(530.).show(ui.ctx(),|ui|{if let Some(w)=&self.world{egui::ScrollArea::vertical().max_height(550.).show(ui,|ui|{ui.label(format!("{} entities Â· {} meshes Â· {} triangles Â· {} collision triangles",w.report.placed_entities,w.report.meshes,w.report.render_triangles,w.report.collision_triangles));ui.label(format!("Authored spawn: {:?}",w.report.spawn));ui.label(format!("Global definitions applied: {}",w.report.global_overrides));if ui.button("Export reportâ€¦").clicked(){if let Some(path)=crate::file_dialog::FileDialog::new().set_file_name("blotworx-report.json").save_file(){if let Err(e)=std::fs::write(path,serde_json::to_vec_pretty(&w.report).unwrap_or_default()){self.error=Some(e.to_string())}}}ui.separator();for line in &w.report.diagnostics{ui.label(line);}ui.collapsing("Asset / material warnings",|ui|{for line in &w.report.warnings{ui.label(line);}});ui.collapsing("Components",|ui|{for (name,count) in &w.report.components{ui.label(format!("{count} Ã— {name}"));}});});}});
             }
             self.play(ui);
             #[cfg(feature = "blotworx-ui-render")]
@@ -5151,15 +7075,16 @@ impl eframe::App for Engine {
             #[cfg(not(feature = "blotworx-ui-render"))]
             let original_dialogue = false;
             if let Some(world) = self.world.as_mut().filter(|_| gameplay_input) {
-                if let Some((dialogue, interactive)) = world.demo_story.presented_dialogue() {
+                if let Some((dialogue, interactive)) = world.story_runtime.presented_dialogue() {
                     let speaker = dialogue.speaker.clone();
                     let text = dialogue.text.clone();
+                    let portrait = dialogue.portrait.clone();
                     let choices = dialogue
                         .choices
                         .iter()
                         .map(|(text, _)| text.clone())
                         .collect::<Vec<_>>();
-                    let mut selected=world.demo_story.choice;
+                    let mut selected = world.story_runtime.choice;
                     let answer = if original_dialogue && choices.len() <= 2 {
                         if !interactive {
                             None
@@ -5171,9 +7096,9 @@ impl eframe::App for Engine {
                             None
                         }
                     } else {
-                        dialogue_panel::draw(ui,&speaker,&text,interactive.then_some(&choices),&mut selected,self.pad_edges)
+                        dialogue_panel::draw_with_portrait(ui,&speaker,&text,portrait.as_deref(),interactive.then_some(&choices),&mut selected,self.pad_edges)
                     };
-                    world.demo_story.choice=selected;
+                    world.story_runtime.choice = selected;
                     if let Some(answer) = answer {
                         #[cfg(feature = "blotworx-ui-render")]
                         if answer == 0 && original_dialogue && choices.len() <= 2
@@ -5181,10 +7106,10 @@ impl eframe::App for Engine {
                         {
                             ui.ctx().request_repaint();
                         } else {
-                            world.acknowledge_demo_story(answer);
+                            world.acknowledge_story(answer);
                         }
                         #[cfg(not(feature = "blotworx-ui-render"))]
-                        world.acknowledge_demo_story(answer);
+                        world.acknowledge_story(answer);
                     }
                 }
             }
@@ -5239,8 +7164,7 @@ impl eframe::App for Engine {
             }
             if let Ok(executable) = std::env::current_exe().and_then(std::fs::read) {
                 report["executable_sha256"] =
-                    ring::digest::digest(&ring::digest::SHA256, &executable)
-                        .as_ref()
+                    crate::sha256(&executable)
                         .iter()
                         .map(|byte| format!("{byte:02x}"))
                         .collect::<String>()
@@ -5550,7 +7474,7 @@ impl Engine {
                         "rejected_posts":world.audio_playback.rejected_posts.values().collect::<Vec<_>>(),
                         "parameter_controls_prepared":world.audio_playback.parameter_controls_prepared,
                         "audio_tick":world.audio_playback.audio_tick(),"pending_actions":world.audio_playback.pending_audio_actions(),"full_game_mixer":false},
-                    "script_errors":world.report.unsupported.iter().filter(|message|
+                    "script_errors":world.report.diagnostics.iter().filter(|message|
                         message.starts_with("Game Lua:") || message.starts_with("Game script ") ||
                         message.starts_with("Preview recovery:") || message.starts_with("Authored IO ")).collect::<Vec<_>>(),
                     "fade":{"out":world.screen_fade.out,"opacity":world.screen_fade.opacity,
@@ -5563,13 +7487,13 @@ impl Engine {
                     "component_control":world.component_control,
                     "input_restricted":world.cutscene_input.restricted,
                     "authored_havok_actor_count":world.authored_havok.len(),
-                    "authored_havok_errors":world.report.unsupported.iter().filter(|message|message.starts_with("Authored Havok actor")).collect::<Vec<_>>(),
-                    "animation_export_errors":world.report.unsupported.iter().filter(|message|
+                    "authored_havok_errors":world.report.diagnostics.iter().filter(|message|message.starts_with("Authored Havok actor")).collect::<Vec<_>>(),
+                    "animation_export_errors":world.report.diagnostics.iter().filter(|message|
                         message.contains(" animation export ") || message.contains("no mapped native registration")).collect::<Vec<_>>(),
                     "animation_export_count":world.controller_feedback.exported_events,
                     "child_instance_count":world.report.geometry.iter().filter(|record|record["kind"]=="child_template_instance").count(),
                     "skeletal_child_count":world.transform_hierarchy.values().filter(|local|local.socket.is_some()).count(),
-                    "child_errors":world.report.unsupported.iter().filter(|message|message.starts_with("Child instantiation ") || message.starts_with("Skeletal child ")).collect::<Vec<_>>(),
+                    "child_errors":world.report.diagnostics.iter().filter(|message|message.starts_with("Child instantiation ") || message.starts_with("Skeletal child ")).collect::<Vec<_>>(),
                     "scenes":world.report.scenes,"entity_count":world.entities.len(),
                     "pending_scene_slots":world.scene_requests.occupied(),
                     "guardians":{"enabled":world.guardians.enabled,"visible":world.guardians.visible,
@@ -5577,7 +7501,7 @@ impl Engine {
                         "audio_tick":world.guardian_audio.schedule.tick(),"pending_audio_actions":world.guardian_audio.schedule.pending()}
                 });
                 report["guardians"]["pending_points"] = serde_json::json!(world.guardians.pending_points);
-                report["demo_npc_fallback"] = serde_json::to_value(&world.demo_story.npc_fallback).unwrap_or_default();
+                report["npc_behaviors"] = serde_json::to_value(&world.npc_behaviors).unwrap_or_default();
                 report["memory"] = serde_json::json!({
                     "tracked_cpu_asset_bytes":{
                         "geometry":geometry,"images":images,"collision":collision,
@@ -5630,7 +7554,7 @@ impl Engine {
                     .collect::<Vec<_>>());
                 report["player_depth_render_pass_connected"] = false.into();
                 report["brush_cursor"] = world.brush_cursor_summary();
-                report["demo_story"] = world.demo_story.summary();
+                report["story_runtime"] = world.story_runtime_summary();
                 report["diagnostic_checkpoint_timing"] =
                     diagnostic_timing.unwrap_or(serde_json::Value::Null);
                 report["map_info"] = serde_json::to_value(&world.map_info).unwrap_or_default();
@@ -5823,7 +7747,7 @@ impl Engine {
                 report["entity_cleanup"]=world.cleanup_snapshot();
                 report["death_rewards"]=serde_json::json!({
                     "dispatches":world.report.geometry.iter().filter(|record|record["kind"]=="death_reward_spawner_dispatch").collect::<Vec<_>>(),
-                    "diagnostics":world.report.unsupported.iter().filter(|line|line.starts_with("Death reward") || line.starts_with("DeathRewardComponent")).collect::<Vec<_>>(),
+                    "diagnostics":world.report.diagnostics.iter().filter(|line|line.starts_with("Death reward") || line.starts_with("DeathRewardComponent")).collect::<Vec<_>>(),
                     "pickups":world.report.geometry.iter().filter(|record|record["kind"]=="death_reward_spawner_dispatch")
                         .filter_map(|record|record["spawned"].as_array()).flatten().filter_map(|id|id.as_u64()).map(|id|id as usize)
                         .filter(|entity|world.pickup_settings.contains_key(entity))
@@ -6009,7 +7933,7 @@ pub fn validate_player_handoff() -> anyhow::Result<()> {
 
 #[cfg(debug_assertions)]
 pub fn validate_streamed_triggers() -> anyhow::Result<()> {
-    demo_triggers::validate_streamed_triggers()
+    trigger_runtime::validate_streamed_triggers()
 }
 
 #[cfg(debug_assertions)]
@@ -6028,7 +7952,7 @@ pub fn validate_relay() -> anyhow::Result<()> {
 }
 
 #[cfg(debug_assertions)]
-pub fn validate_demo_progression() -> anyhow::Result<()> {
+pub fn validate_progression() -> anyhow::Result<()> {
     visibility_children::validate_instructions()?;
     particle_mesh::validate_original_source_streams()?;
     particle_mesh::validate_center()?;
@@ -6039,15 +7963,15 @@ pub fn validate_demo_progression() -> anyhow::Result<()> {
     physics::validate_stairs_context()?;
     println!("PASS: original ground wrapper:480 stairs admissions,108 force and144 reprojection exact-bit cases; no double upward velocity or fabricated support");
     knockback::validate_instructions()?;
-    demo_ai::tests::original_steam_callback_pushes_live_player_toward_its_marker_without_damage()?;
+    combat_ai_runtime::tests::original_steam_callback_pushes_live_player_toward_its_marker_without_damage()?;
     mickey_idle::validate_original_fidgets()?;
     robot_arm::validate_original_idle()?;
     movie::validate_original_headers()?;
     rotator_runtime::validate_original_commands()?;
     nif_properties::validate_original_portal()?;
-    demo_triggers::validate_original_pickups_and_effects()?;
+    trigger_runtime::validate_original_pickups_and_effects()?;
     trigger_damage::tests::original_hazard_arrays_reach_the_live_player_on_the_first_overlap()?;
-    demo_story::validate_progression()
+    story_runtime::validate_progression()
 }
 
 #[cfg(debug_assertions)]
@@ -6066,13 +7990,13 @@ pub fn validate_wii_morph_mesh()->anyhow::Result<()> {wii_morph_validation::vali
 pub fn validate_usable_runtime()->anyhow::Result<()> {usable_runtime_validation::validate()}
 
 #[cfg(debug_assertions)]
-pub fn validate_random_dialogue()->anyhow::Result<()> {demo_story::validate_random_dialogue()}
+pub fn validate_random_dialogue()->anyhow::Result<()> {story_runtime::validate_random_dialogue()}
 
 #[cfg(debug_assertions)]
 pub fn validate_streamed_story()->anyhow::Result<()> {assets::validate_streamed_story()}
 
 #[cfg(debug_assertions)]
-pub fn validate_story_teardown()->anyhow::Result<()> {demo_story::validate_story_teardown()}
+pub fn validate_story_teardown()->anyhow::Result<()> {story_runtime::validate_story_teardown()}
 
 #[cfg(debug_assertions)]
 pub fn validate_story_rewards()->anyhow::Result<()> {story_rewards::validate_story_rewards()}
@@ -6085,48 +8009,78 @@ pub fn validate_airlock_spawns()->anyhow::Result<()> {assets::template_spawner::
 pub fn validate_palette_root()->anyhow::Result<()> {assets::validate_palette_root()}
 
 #[cfg(debug_assertions)]
-pub fn validate_brush_puzzle() -> anyhow::Result<()> { demo_story::validate_brush_puzzle() }
+pub fn validate_brush_puzzle() -> anyhow::Result<()> { story_runtime::validate_brush_puzzle() }
 
 #[cfg(debug_assertions)]
-pub fn validate_gv_encounter()->anyhow::Result<()> {demo_story::validate_gv_encounter()}
+pub fn validate_gv_encounter()->anyhow::Result<()> {story_runtime::validate_gv_encounter()}
 
 #[cfg(debug_assertions)]
 pub fn validate_owned_cleanup()->anyhow::Result<()> {assets::validate_owned_cleanup()}
 
 #[cfg(debug_assertions)]
-pub fn validate_inactive_motion()->anyhow::Result<()> {demo_gameplay::validate_inactive_motion()}
+pub fn validate_inactive_motion()->anyhow::Result<()> {spline_follower_runtime::validate_inactive_motion()}
 
 #[cfg(debug_assertions)]
-pub fn validate_spline_events()->anyhow::Result<()> {demo_gameplay::validate_spline_events()}
+pub fn validate_spline_events()->anyhow::Result<()> {spline_follower_runtime::validate_spline_events()}
+#[path = "ai/ai_graph_io.rs"]
 mod ai_graph_io;
+#[path = "platform/file_request_status.rs"]
 mod file_request_status;
+#[path = "ai/ai_graph_admission.rs"]
 mod ai_graph_admission;
+#[path = "ai/ai_graph_linking.rs"]
 mod ai_graph_linking;
+#[path = "ai/ai_graph_link_passes.rs"]
 mod ai_graph_link_passes;
+#[path = "ai/ai_graph_rings.rs"]
 mod ai_graph_rings;
+#[path = "ai/ai_graph_memory_queries.rs"]
 mod ai_graph_memory_queries;
+#[path = "ai/ai_actor_queries.rs"]
 mod ai_actor_queries;
+#[path = "ai/ai_segment_query.rs"]
 mod ai_segment_query;
+#[path = "ai/ai_region_geometry.rs"]
 mod ai_region_geometry;
+#[path = "ai/ai_region_segment.rs"]
 mod ai_region_segment;
+#[path = "ai/ai_edge_crossing.rs"]
 mod ai_edge_crossing;
+#[path = "ai/ai_path_construction.rs"]
 mod ai_path_construction;
+#[path = "ai/ai_spatial_queries.rs"]
 mod ai_spatial_queries;
+#[path = "ai/ai_traversal_cost.rs"]
 mod ai_traversal_cost;
+#[path = "ai/ai_traversal_exclusion.rs"]
 mod ai_traversal_exclusion;
+#[path = "ai/ai_spatial_walk.rs"]
 mod ai_spatial_walk;
+#[path = "ai/ai_cell_obstacles.rs"]
 mod ai_cell_obstacles;
+#[path = "ai/ai_radius_segment.rs"]
 mod ai_radius_segment;
+#[path = "ai/ai_cell_crossing.rs"]
 mod ai_cell_crossing;
+#[path = "ai/ai_cell_trace.rs"]
 mod ai_cell_trace;
+#[path = "ai/ai_navigation_sweep.rs"]
 mod ai_navigation_sweep;
+#[path = "ai/ai_spatial_service.rs"]
 mod ai_spatial_service;
+#[path = "ai/ai_spatial_acceptance.rs"]
 mod ai_spatial_acceptance;
+#[path = "ai/ai_spatial_construction.rs"]
 mod ai_spatial_construction;
+#[path = "ai/ai_spatial_modifier.rs"]
 mod ai_spatial_modifier;
+#[path = "ai/ai_spatial_definition_binding.rs"]
 mod ai_spatial_definition_binding;
+#[path = "ai/ai_pathfinder_spatial_binding.rs"]
 mod ai_pathfinder_spatial_binding;
+#[path = "ai/ai_pathfinder_spatial_construction.rs"]
 mod ai_pathfinder_spatial_construction;
+#[path = "ai/ai_cell_search.rs"]
 mod ai_cell_search;
 
 /// Read-only bootstrap Lua export audit. Binding does not establish parity.
@@ -6134,9 +8088,15 @@ pub fn audit_native_lua_bindings() -> anyhow::Result<serde_json::Value> {
     actor_scripts::Scripts::native_binding_audit()
 }
 
+#[path = "render/pc_spring.rs"]
 mod pc_spring;
 
+#[path = "em2/em2_ground_plane.rs"]
 mod em2_ground_plane;
 
+#[path = "ui/dialogue_panel.rs"]
 mod dialogue_panel;
+#[path = "ui/native_ui.rs"]
+mod native_ui;
+#[path = "em2/em2_dialogue.rs"]
 mod em2_dialogue;

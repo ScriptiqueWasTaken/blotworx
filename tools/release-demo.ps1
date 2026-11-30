@@ -51,7 +51,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
     & "$PSScriptRoot/package-demo.ps1" -Executable "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/debug/blotworx.exe" -OutputDirectory $output
     # Rust 1.98's Windows host crashes optimizing Ruffle for Android.
-    cargo rustc --locked --jobs 2 --config 'profile.dev.package.ruffle_core.opt-level=0' --lib --target aarch64-linux-android -- '-Clink-arg=-Wl,-z,max-page-size=16384'
+    cargo rustc --locked --jobs 2 --config 'profile.dev.package.ruffle_core.opt-level=0' --lib --crate-type cdylib --target aarch64-linux-android -- '-Clink-arg=-Wl,-z,max-page-size=16384'
     if ($LASTEXITCODE -ne 0) { throw 'Android build failed.' }
     & "$root/android/package-apk.ps1" @android
     & "$root/3ds/package-3ds.ps1" -DkpRoot $DkpRoot -OutputDirectory $output -Release

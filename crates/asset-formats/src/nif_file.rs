@@ -823,7 +823,7 @@ pub fn extract_f32x2_stream(
     let stride = vertex_stride(stream);
     let offset = sem_offset(stream, sem_idx);
     let fmt = stream.component_formats.get(sem_idx).copied().unwrap_or(0);
-    let comp = fmt;
+    let _comp = fmt;
     let elem_type = fmt & 0xFF;
     let elem_bytes = ((fmt >> 8) & 0xFF) as usize;
     let mut out = Vec::with_capacity(count.min(1000000));
@@ -947,6 +947,7 @@ fn extract_display_list_mesh(
         }
     };
 
+    #[allow(dead_code)]
     struct AttrStream {
         name: String,
         sem_name: String,

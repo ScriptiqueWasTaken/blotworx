@@ -14,6 +14,13 @@ pub struct Frame {
     pub projection: [f32; 12],
     pub clip: [f32; 12],
     pub casters: Vec<Caster>,
+    pub world_receivers: Option<WorldReceivers>,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct WorldReceivers {
+    pub horizontal_min: [f32; 2],
+    pub horizontal_max: [f32; 2],
+    pub maximum_y: f32,
 }
 impl Frame {
     pub fn receiver_matrices(&self, model: &[f32; 16]) -> anyhow::Result<[[f32; 16]; 2]> {
@@ -58,6 +65,97 @@ pub struct Pass {
     pub clip_image: glow::Texture,
     depth: glow::Renderbuffer,
 }
+pub struct ReceiverPass {
+    program: glow::Program,
+    main_view: glow::UniformLocation,
+    shadow_view: glow::UniformLocation,
+    model: glow::UniformLocation,
+    maximum_y: glow::UniformLocation,
+}
+impl ReceiverPass {
+    pub unsafe fn new(gl: &glow::Context) -> Result<Self, String> {
+        let vertex = r#"#version 330 core
+layout(location=0) in vec3 position;
+uniform mat4 view_projection, shadow_projection, model;
+out vec4 shadow_point;
+out float height;
+void main() {
+    vec4 world = model * vec4(position, 1.);
+    gl_Position = view_projection * world;
+    shadow_point = shadow_projection * world;
+    height = world.y;
+}"#;
+        let fragment = r#"#version 330 core
+in vec4 shadow_point;
+in float height;
+uniform sampler2D silhouette;
+uniform float maximum_y;
+out vec4 color;
+void main() {
+    if (height > maximum_y || shadow_point.w <= 0.) discard;
+    vec2 uv = shadow_point.xy / shadow_point.w * .5 + .5;
+    if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) discard;
+    color = vec4(vec3(texture(silhouette, uv).r), 1.);
+}"#;
+        let program = gl.create_program()?;
+        for (ty, text) in [(glow::VERTEX_SHADER, vertex), (glow::FRAGMENT_SHADER, fragment)] {
+            let shader = gl.create_shader(ty)?;
+            gl.shader_source(shader, &crate::render_support::shader_source(text));
+            gl.compile_shader(shader);
+            if !gl.get_shader_compile_status(shader) {
+                let error = gl.get_shader_info_log(shader);
+                gl.delete_shader(shader);
+                gl.delete_program(program);
+                return Err(error);
+            }
+            gl.attach_shader(program, shader);
+            gl.delete_shader(shader);
+        }
+        gl.link_program(program);
+        if !gl.get_program_link_status(program) {
+            let error = gl.get_program_info_log(program);
+            gl.delete_program(program);
+            return Err(error);
+        }
+        let uniform = |name| gl.get_uniform_location(program, name)
+            .ok_or_else(|| format!("Shadow receiver uniform {name} is missing"));
+        Ok(Self {program, main_view: uniform("view_projection")?, shadow_view: uniform("shadow_projection")?,
+            model: uniform("model")?, maximum_y: uniform("maximum_y")?})
+    }
+    pub unsafe fn begin(&self, gl: &glow::Context, view: &[f32; 16], frame: &Frame, maximum_y: f32, image: glow::Texture) {
+        gl.use_program(Some(self.program));
+        gl.uniform_matrix_4_f32_slice(Some(&self.main_view), false, view);
+        gl.uniform_matrix_4_f32_slice(Some(&self.shadow_view), false, &frame.view_projection);
+        gl.uniform_1_f32(Some(&self.maximum_y), maximum_y);
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_sampler(0, None);
+        gl.bind_texture(glow::TEXTURE_2D, Some(image));
+        gl.enable(glow::DEPTH_TEST);
+        gl.depth_mask(false);
+        gl.depth_func(glow::LEQUAL);
+        gl.enable(glow::POLYGON_OFFSET_FILL);
+        // The receiver is already in the depth buffer. Allow only enough
+        // bias to reconcile the two vertex programs' depth rounding.
+        gl.polygon_offset(0., -2.);
+        gl.disable(glow::CULL_FACE);
+        gl.enable(glow::BLEND);
+        gl.blend_equation(glow::FUNC_ADD);
+        gl.blend_func_separate(glow::DST_COLOR, glow::ZERO, glow::ZERO, glow::ONE);
+    }
+    pub unsafe fn model(&self, gl: &glow::Context, model: &[f32; 16]) {
+        gl.uniform_matrix_4_f32_slice(Some(&self.model), false, model);
+    }
+    pub unsafe fn finish(&self, gl: &glow::Context) {
+        gl.disable(glow::POLYGON_OFFSET_FILL);
+        gl.disable(glow::BLEND);
+        gl.depth_mask(true);
+        gl.bind_texture(glow::TEXTURE_2D, None);
+        gl.bind_vertex_array(None);
+    }
+    pub unsafe fn destroy(self, gl: &glow::Context) {
+        gl.delete_program(self.program);
+    }
+}
 unsafe fn image(
     gl: &glow::Context,
     w: i32,
@@ -66,28 +164,61 @@ unsafe fn image(
 ) -> Result<glow::Texture, String> {
     let t = gl.create_texture()?;
     gl.bind_texture(glow::TEXTURE_2D, Some(t));
-    gl.tex_image_2d(
-        glow::TEXTURE_2D,
-        0,
-        glow::R8 as i32,
-        w,
-        h,
-        0,
-        glow::RED,
-        glow::UNSIGNED_BYTE,
-        glow::PixelUnpackData::Slice(data),
-    );
-    for (n, v) in [
-        (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-        (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-        (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-        (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-        (glow::TEXTURE_SWIZZLE_R, glow::RED),
-        (glow::TEXTURE_SWIZZLE_G, glow::RED),
-        (glow::TEXTURE_SWIZZLE_B, glow::RED),
-        (glow::TEXTURE_SWIZZLE_A, glow::RED),
-    ] {
-        gl.tex_parameter_i32(glow::TEXTURE_2D, n, v as i32);
+    #[cfg(target_os = "emscripten")]
+    {
+        // WebGL2 does not support TEXTURE_SWIZZLE_*; use RGBA8 so .r/.rgb/.a all read identically.
+        let expanded: Option<Vec<u8>> = data.map(|bytes| {
+            let mut rgba = Vec::with_capacity(bytes.len() * 4);
+            for &v in bytes {
+                rgba.extend_from_slice(&[v, v, v, v]);
+            }
+            rgba
+        });
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            w,
+            h,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(expanded.as_deref()),
+        );
+        for (n, v) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, n, v as i32);
+        }
+    }
+    #[cfg(not(target_os = "emscripten"))]
+    {
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::R8 as i32,
+            w,
+            h,
+            0,
+            glow::RED,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(data),
+        );
+        for (n, v) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_SWIZZLE_R, glow::RED),
+            (glow::TEXTURE_SWIZZLE_G, glow::RED),
+            (glow::TEXTURE_SWIZZLE_B, glow::RED),
+            (glow::TEXTURE_SWIZZLE_A, glow::RED),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, n, v as i32);
+        }
     }
     Ok(t)
 }
@@ -218,6 +349,7 @@ mod tests {
                 projection: plane.clone().try_into().unwrap(),
                 clip: plane.try_into().unwrap(),
                 casters: vec![],
+                world_receivers: None,
             };
             let matrices = frame.receiver_matrices(&model)?;
             let expected = floats(&c["local_clip_matrix"]);

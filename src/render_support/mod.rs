@@ -24,8 +24,17 @@ pub(crate) mod wii_default;
 
 
 pub(crate) fn shader_source(source: &str) -> std::borrow::Cow<'_, str> {
-    if cfg!(target_os = "android") && source.trim_start().starts_with("#version 330 core") {
-        return source.replacen("#version 330 core", "#version 300 es\nprecision highp float;\nprecision highp int;", 1).into();
+    if cfg!(any(target_os = "android", target_os = "emscripten")) {
+        let trimmed = source.trim_start();
+        if let Some(rest) = trimmed.strip_prefix("#version 330 core") {
+            return format!(
+                "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2DShadow;\nprecision highp sampler3D;\nprecision highp samplerCube;{rest}"
+            )
+            .into();
+        }
+        if trimmed.starts_with("#version 300 es") {
+            return trimmed.into();
+        }
     }
     source.into()
 }

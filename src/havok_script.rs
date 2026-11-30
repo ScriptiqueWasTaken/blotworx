@@ -349,7 +349,8 @@ fn emit_function(f: &Function, out: &mut Vec<u8>) -> Result<()> {
             ensure!(op == 76, "Expected HKS closure capture at {name}:{pc}");
             bindings -= 1;
             code.push(match a {
-                1 => abc(0, 0, bx, 0),
+                // HKS 5.1 OP_DATA after OP_CLOSURE: 0 = parent upvalue, 1/2 = local register capture.
+                1 | 2 => abc(0, 0, bx, 0),
                 0 => abc(4, 0, bx, 0),
                 _ => bail!("Unsupported HKS closure binding {a} at {name}:{pc}"),
             });

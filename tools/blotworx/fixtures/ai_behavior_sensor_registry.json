@@ -1,0 +1,728 @@
+{
+  "scope": "Complete EM1 AI Behavior, Sensor, and Brain Factory Registry extracted from MickeyF213923.213924.rel",
+  "rel_sha256": "ac25d520f329a3d0507d656f0ab1cf1c34025bb36ff866187ad082ae3e0a4ebf",
+  "dol_sha256": "994779fa2e276983efdb50f02c406568f285a82558cb5d54bbdf74651a98a920",
+  "count": 80,
+  "entries": [
+    {
+      "name": "AlarmResponse",
+      "kind": "other",
+      "init_type_rel": "0x19d094",
+      "create_rel": "0x19d134",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x19d178",
+      "size_bytes": 144
+    },
+    {
+      "name": "AnimatronicHook",
+      "kind": "behavior",
+      "init_type_rel": "0x10da98",
+      "create_rel": "0x10db38",
+      "vtable_rel": "0x4d66ec",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 164
+    },
+    {
+      "name": "AnvilDamageReaction",
+      "kind": "other",
+      "init_type_rel": "0x5a4cc",
+      "create_rel": "0x5a56c",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x5a5cc",
+      "size_bytes": 248
+    },
+    {
+      "name": "AttackAttraction",
+      "kind": "other",
+      "init_type_rel": "0x19d7fc",
+      "create_rel": "0x19d89c",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x19e224",
+      "size_bytes": 128
+    },
+    {
+      "name": "BeetleworxCannonBerserk",
+      "kind": "other",
+      "init_type_rel": "0x3ebb0",
+      "create_rel": "0x3ec50",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x3ecfc",
+      "size_bytes": 216
+    },
+    {
+      "name": "BeetleworxCannonPaintThin",
+      "kind": "other",
+      "init_type_rel": "0x42cd8",
+      "create_rel": "0x42d78",
+      "vtable_rel": "0x4db140",
+      "base_ctor_rel": "0x1acc2c",
+      "size_bytes": 352
+    },
+    {
+      "name": "BeetleworxCannonRangedAttack",
+      "kind": "other",
+      "init_type_rel": "0x44498",
+      "create_rel": "0x44538",
+      "vtable_rel": "0x4d9b90",
+      "base_ctor_rel": "0x4457c",
+      "size_bytes": 1464
+    },
+    {
+      "name": "BeetleworxCannonScare",
+      "kind": "other",
+      "init_type_rel": "0x47b50",
+      "create_rel": "0x47bf0",
+      "vtable_rel": "0x4d9c48",
+      "base_ctor_rel": "0x47c34",
+      "size_bytes": 72
+    },
+    {
+      "name": "BeetleworxCrawlerSpin",
+      "kind": "other",
+      "init_type_rel": "0x484d4",
+      "create_rel": "0x48574",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x48780",
+      "size_bytes": 208
+    },
+    {
+      "name": "BeetleworxCrawlerVulnerable",
+      "kind": "other",
+      "init_type_rel": "0x4bf78",
+      "create_rel": "0x4c018",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x4c05c",
+      "size_bytes": 176
+    },
+    {
+      "name": "BeetleworxFodderKnockback",
+      "kind": "other",
+      "init_type_rel": "0x4e2a0",
+      "create_rel": "0x4e340",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x4e384",
+      "size_bytes": 104
+    },
+    {
+      "name": "BeetleworxFodderVulnerable",
+      "kind": "other",
+      "init_type_rel": "0x4ebac",
+      "create_rel": "0x4ec4c",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x4ecf8",
+      "size_bytes": 108
+    },
+    {
+      "name": "BeetleworxMeleeThinnedAttack",
+      "kind": "other",
+      "init_type_rel": "0x506d0",
+      "create_rel": "0x50770",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x515ac",
+      "size_bytes": 200
+    },
+    {
+      "name": "BeetleworxShared",
+      "kind": "other",
+      "init_type_rel": "0x52598",
+      "create_rel": "0x52638",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x5267c",
+      "size_bytes": 116
+    },
+    {
+      "name": "BlotTentacleForcedRetraction",
+      "kind": "behavior",
+      "init_type_rel": "0x65e8c",
+      "create_rel": "0x65f2c",
+      "vtable_rel": "0x4da33c",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 68
+    },
+    {
+      "name": "BlotTentacleSweep",
+      "kind": "behavior",
+      "init_type_rel": "0x67570",
+      "create_rel": "0x67610",
+      "vtable_rel": "0x4da274",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 84
+    },
+    {
+      "name": "BunnyChildrenFat",
+      "kind": "other",
+      "init_type_rel": "0x52c88",
+      "create_rel": "0x52d28",
+      "vtable_rel": "0x4dad90",
+      "base_ctor_rel": "0x52d6c",
+      "size_bytes": 88
+    },
+    {
+      "name": "BunnyChildrenFleeMickey",
+      "kind": "other",
+      "init_type_rel": "0x532a4",
+      "create_rel": "0x53344",
+      "vtable_rel": "0x4dad2c",
+      "base_ctor_rel": "0x53388",
+      "size_bytes": 64
+    },
+    {
+      "name": "BunnyChildrenHinderMovementTargetMap",
+      "kind": "other",
+      "init_type_rel": "0x53a98",
+      "create_rel": "0x53978",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x54c94",
+      "size_bytes": 128
+    },
+    {
+      "name": "BunnyChildrenWatchAttraction",
+      "kind": "other",
+      "init_type_rel": "0x56a2c",
+      "create_rel": "0x56acc",
+      "vtable_rel": "0x4dac00",
+      "base_ctor_rel": "0x1b47e0",
+      "size_bytes": 176
+    },
+    {
+      "name": "ChargeAttack",
+      "kind": "other",
+      "init_type_rel": "0x19f614",
+      "create_rel": "0x19f6b4",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x19f6f8",
+      "size_bytes": 304
+    },
+    {
+      "name": "ChaseTarget",
+      "kind": "other",
+      "init_type_rel": "0x1a21f0",
+      "create_rel": "0x1a2290",
+      "vtable_rel": "0x4ea938",
+      "base_ctor_rel": "0x1a22d4",
+      "size_bytes": 144
+    },
+    {
+      "name": "CombatCooldown",
+      "kind": "other",
+      "init_type_rel": "0x1a4230",
+      "create_rel": "0x1a42d0",
+      "vtable_rel": "0x4ea198",
+      "base_ctor_rel": "0x1a4314",
+      "size_bytes": 144
+    },
+    {
+      "name": "CombatStateChange",
+      "kind": "other",
+      "init_type_rel": "0x1a635c",
+      "create_rel": "0x1a63fc",
+      "vtable_rel": "0x4ea1fc",
+      "base_ctor_rel": "0x1a6440",
+      "size_bytes": 72
+    },
+    {
+      "name": "Conversation",
+      "kind": "other",
+      "init_type_rel": "0x1b6438",
+      "create_rel": "0x1b64d8",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1b651c",
+      "size_bytes": 84
+    },
+    {
+      "name": "Death",
+      "kind": "other",
+      "init_type_rel": "0x1a7184",
+      "create_rel": "0x1a7224",
+      "vtable_rel": "0x4ea8d0",
+      "base_ctor_rel": "0x1a7268",
+      "size_bytes": 68
+    },
+    {
+      "name": "Explode",
+      "kind": "other",
+      "init_type_rel": "0x1a819c",
+      "create_rel": "0x1a823c",
+      "vtable_rel": "0x4ea0d0",
+      "base_ctor_rel": "0x1a8280",
+      "size_bytes": 68
+    },
+    {
+      "name": "FindTreasure",
+      "kind": "other",
+      "init_type_rel": "0x1a8a0c",
+      "create_rel": "0x1a8aac",
+      "vtable_rel": "0x4e9e70",
+      "base_ctor_rel": "0x1a8af0",
+      "size_bytes": 76
+    },
+    {
+      "name": "FollowSpeed",
+      "kind": "behavior",
+      "init_type_rel": "0x1b7dc8",
+      "create_rel": "0x1b7cdc",
+      "vtable_rel": "0x4e9ac4",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 72
+    },
+    {
+      "name": "GetBackOnMesh",
+      "kind": "other",
+      "init_type_rel": "0x1a91b0",
+      "create_rel": "0x1a9250",
+      "vtable_rel": "0x4e9cb8",
+      "base_ctor_rel": "0x1a9294",
+      "size_bytes": 96
+    },
+    {
+      "name": "GremlinPlaceOrRemoveItem",
+      "kind": "other",
+      "init_type_rel": "0x3d870",
+      "create_rel": "0x3d910",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x3d954",
+      "size_bytes": 208
+    },
+    {
+      "name": "InAir",
+      "kind": "other",
+      "init_type_rel": "0x1aa4c0",
+      "create_rel": "0x1aa560",
+      "vtable_rel": "0x4ea798",
+      "base_ctor_rel": "0x1ab448",
+      "size_bytes": 104
+    },
+    {
+      "name": "KnockBack",
+      "kind": "other",
+      "init_type_rel": "0x1aa354",
+      "create_rel": "0x1aa3f4",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1aa6a4",
+      "size_bytes": 68
+    },
+    {
+      "name": "KnockbackDamageReaction",
+      "kind": "other",
+      "init_type_rel": "0x5a184",
+      "create_rel": "0x5a224",
+      "vtable_rel": "0x4da72c",
+      "base_ctor_rel": "0x57a38",
+      "size_bytes": 216
+    },
+    {
+      "name": "MeleeAttack",
+      "kind": "other",
+      "init_type_rel": "0x1a96c0",
+      "create_rel": "0x1a9760",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1a97a8",
+      "size_bytes": 128
+    },
+    {
+      "name": "MeleeSpatterChaseTarget",
+      "kind": "other",
+      "init_type_rel": "0x5fac0",
+      "create_rel": "0x5fb60",
+      "vtable_rel": "0x4da068",
+      "base_ctor_rel": "0x1a22d4",
+      "size_bytes": 144
+    },
+    {
+      "name": "MeleeSpatterCombatStateChange",
+      "kind": "other",
+      "init_type_rel": "0x5ff3c",
+      "create_rel": "0x5ffdc",
+      "vtable_rel": "0x4da0cc",
+      "base_ctor_rel": "0x60020",
+      "size_bytes": 76
+    },
+    {
+      "name": "NPCPuddle",
+      "kind": "behavior",
+      "init_type_rel": "0x68c04",
+      "create_rel": "0x68ca4",
+      "vtable_rel": "0x4d9ac8",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 60
+    },
+    {
+      "name": "PaintDamageReaction",
+      "kind": "other",
+      "init_type_rel": "0x5988c",
+      "create_rel": "0x5992c",
+      "vtable_rel": "0x4da8a0",
+      "base_ctor_rel": "0x57a38",
+      "size_bytes": 216
+    },
+    {
+      "name": "Patrol",
+      "kind": "other",
+      "init_type_rel": "0x1ab60c",
+      "create_rel": "0x1ab6ac",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1ab6f0",
+      "size_bytes": 112
+    },
+    {
+      "name": "Paused",
+      "kind": "other",
+      "init_type_rel": "0x1b8570",
+      "create_rel": "0x1b8610",
+      "vtable_rel": "0x4e99fc",
+      "base_ctor_rel": "0x1b8654",
+      "size_bytes": 60
+    },
+    {
+      "name": "PhysicalDamageReaction",
+      "kind": "other",
+      "init_type_rel": "0x59fe4",
+      "create_rel": "0x5a084",
+      "vtable_rel": "0x4da7a8",
+      "base_ctor_rel": "0x57a38",
+      "size_bytes": 216
+    },
+    {
+      "name": "PlayingCardSuitSetup",
+      "kind": "behavior",
+      "init_type_rel": "0x5b978",
+      "create_rel": "0x5ba18",
+      "vtable_rel": "0x4da1ac",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 80
+    },
+    {
+      "name": "PursuitSpeed",
+      "kind": "other",
+      "init_type_rel": "0x5586c",
+      "create_rel": "0x5582c",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x55b48",
+      "size_bytes": 84
+    },
+    {
+      "name": "Range",
+      "kind": "behavior",
+      "init_type_rel": "0x68278",
+      "create_rel": "0x68150",
+      "vtable_rel": "0x4d9b2c",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 96
+    },
+    {
+      "name": "RangedAttack",
+      "kind": "other",
+      "init_type_rel": "0x1acb48",
+      "create_rel": "0x1acbe8",
+      "vtable_rel": "0x4ea308",
+      "base_ctor_rel": "0x1acc2c",
+      "size_bytes": 136
+    },
+    {
+      "name": "Repelled",
+      "kind": "other",
+      "init_type_rel": "0x1ad960",
+      "create_rel": "0x1ada00",
+      "vtable_rel": "0x4ea580",
+      "base_ctor_rel": "0x1ada44",
+      "size_bytes": 104
+    },
+    {
+      "name": "RobotArmGeneral",
+      "kind": "behavior",
+      "init_type_rel": "0x5c918",
+      "create_rel": "0x5c9b8",
+      "vtable_rel": "0x4e4720",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 520
+    },
+    {
+      "name": "RunHome",
+      "kind": "other",
+      "init_type_rel": "0x1ae5bc",
+      "create_rel": "0x1ae65c",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1ae6a0",
+      "size_bytes": 72
+    },
+    {
+      "name": "ScriptedIdle",
+      "kind": "other",
+      "init_type_rel": "0x1b87f0",
+      "create_rel": "0x1b8890",
+      "vtable_rel": "0x4e9b8c",
+      "base_ctor_rel": "0x1b88d4",
+      "size_bytes": 56
+    },
+    {
+      "name": "ScriptedMove",
+      "kind": "other",
+      "init_type_rel": "0x1b8a8c",
+      "create_rel": "0x1b8b2c",
+      "vtable_rel": "0x4e9bf0",
+      "base_ctor_rel": "0x1b8b70",
+      "size_bytes": 96
+    },
+    {
+      "name": "Sleep",
+      "kind": "other",
+      "init_type_rel": "0x1aeba8",
+      "create_rel": "0x1aec48",
+      "vtable_rel": "0x4e9f38",
+      "base_ctor_rel": "0x1aec8c",
+      "size_bytes": 96
+    },
+    {
+      "name": "SpatterCheer",
+      "kind": "other",
+      "init_type_rel": "0x60284",
+      "create_rel": "0x60324",
+      "vtable_rel": "0x4da148",
+      "base_ctor_rel": "0x60368",
+      "size_bytes": 104
+    },
+    {
+      "name": "Spawn",
+      "kind": "behavior",
+      "init_type_rel": "0x1af4a0",
+      "create_rel": "0x1af540",
+      "vtable_rel": "0x4ea06c",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 64
+    },
+    {
+      "name": "SpinDamageReaction",
+      "kind": "other",
+      "init_type_rel": "0x5a32c",
+      "create_rel": "0x5a3cc",
+      "vtable_rel": "0x4da6b0",
+      "base_ctor_rel": "0x57a38",
+      "size_bytes": 216
+    },
+    {
+      "name": "StandIdle",
+      "kind": "other",
+      "init_type_rel": "0x1b0df4",
+      "create_rel": "0x1b0e94",
+      "vtable_rel": "0x4ea660",
+      "base_ctor_rel": "0x1b0ed8",
+      "size_bytes": 56
+    },
+    {
+      "name": "StartAtNearestKnot",
+      "kind": "behavior",
+      "init_type_rel": "0x1afac4",
+      "create_rel": "0x1af9ac",
+      "vtable_rel": "0x4e9fa4",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 80
+    },
+    {
+      "name": "Stomped",
+      "kind": "other",
+      "init_type_rel": "0x5b290",
+      "create_rel": "0x5b330",
+      "vtable_rel": "0x4da3a0",
+      "base_ctor_rel": "0x5b374",
+      "size_bytes": 160
+    },
+    {
+      "name": "StuckInGeometry",
+      "kind": "other",
+      "init_type_rel": "0x1b07b0",
+      "create_rel": "0x1b0850",
+      "vtable_rel": "0x4e9c54",
+      "base_ctor_rel": "0x1b0894",
+      "size_bytes": 64
+    },
+    {
+      "name": "StunTime",
+      "kind": "other",
+      "init_type_rel": "0x1a7c58",
+      "create_rel": "0x1a7c18",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1a7ed0",
+      "size_bytes": 104
+    },
+    {
+      "name": "Stunned",
+      "kind": "other",
+      "init_type_rel": "0x1b0ffc",
+      "create_rel": "0x1b109c",
+      "vtable_rel": "0x4ea51c",
+      "base_ctor_rel": "0x1b10e0",
+      "size_bytes": 56
+    },
+    {
+      "name": "TeamSwitch",
+      "kind": "other",
+      "init_type_rel": "0x1b13ac",
+      "create_rel": "0x1b144c",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1b1490",
+      "size_bytes": 180
+    },
+    {
+      "name": "Teleport",
+      "kind": "other",
+      "init_type_rel": "0x1b291c",
+      "create_rel": "0x1b29bc",
+      "vtable_rel": "0x4ea134",
+      "base_ctor_rel": "0x1b2a00",
+      "size_bytes": 96
+    },
+    {
+      "name": "TentacleHideTime",
+      "kind": "behavior",
+      "init_type_rel": "0x66744",
+      "create_rel": "0x666c4",
+      "vtable_rel": "0x4e4720",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 96
+    },
+    {
+      "name": "Test",
+      "kind": "other",
+      "init_type_rel": "0x1b3020",
+      "create_rel": "0x1b30c0",
+      "vtable_rel": "0x4ea730",
+      "base_ctor_rel": "0x1b3104",
+      "size_bytes": 56
+    },
+    {
+      "name": "TheBlobAnvil",
+      "kind": "other",
+      "init_type_rel": "0x60878",
+      "create_rel": "0x60918",
+      "vtable_rel": "0x4da53c",
+      "base_ctor_rel": "0x6095c",
+      "size_bytes": 80
+    },
+    {
+      "name": "TheBlobDeath",
+      "kind": "other",
+      "init_type_rel": "0x60de0",
+      "create_rel": "0x60e80",
+      "vtable_rel": "0x4dab98",
+      "base_ctor_rel": "0x1a7268",
+      "size_bytes": 72
+    },
+    {
+      "name": "TheBlobMeleeAttack",
+      "kind": "other",
+      "init_type_rel": "0x612a0",
+      "create_rel": "0x61340",
+      "vtable_rel": "0x4daa00",
+      "base_ctor_rel": "0x1a97a8",
+      "size_bytes": 144
+    },
+    {
+      "name": "TheBlobPaintThin",
+      "kind": "other",
+      "init_type_rel": "0x61508",
+      "create_rel": "0x615a8",
+      "vtable_rel": "0x4daa8c",
+      "base_ctor_rel": "0x615ec",
+      "size_bytes": 60
+    },
+    {
+      "name": "TheBlobPhysicalHitReaction",
+      "kind": "other",
+      "init_type_rel": "0x6194c",
+      "create_rel": "0x619ec",
+      "vtable_rel": "0x4da5a0",
+      "base_ctor_rel": "0x57a38",
+      "size_bytes": 224
+    },
+    {
+      "name": "TheBlobThinnerBallAttack",
+      "kind": "other",
+      "init_type_rel": "0x61ca8",
+      "create_rel": "0x61d48",
+      "vtable_rel": "0x4da470",
+      "base_ctor_rel": "0x61d8c",
+      "size_bytes": 224
+    },
+    {
+      "name": "TheBlobVacuum",
+      "kind": "other",
+      "init_type_rel": "0x63390",
+      "create_rel": "0x63430",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x63474",
+      "size_bytes": 248
+    },
+    {
+      "name": "TheBlobWatchAttraction",
+      "kind": "other",
+      "init_type_rel": "0x65ab8",
+      "create_rel": "0x65b58",
+      "vtable_rel": "0x4da408",
+      "base_ctor_rel": "0x1b47e0",
+      "size_bytes": 176
+    },
+    {
+      "name": "ThinnerDamageReaction",
+      "kind": "other",
+      "init_type_rel": "0x59e44",
+      "create_rel": "0x59ee4",
+      "vtable_rel": "0x4da824",
+      "base_ctor_rel": "0x57a38",
+      "size_bytes": 216
+    },
+    {
+      "name": "TronPete",
+      "kind": "other",
+      "init_type_rel": "0x10a80c",
+      "create_rel": "0x10a8ac",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x10a8f0",
+      "size_bytes": 256
+    },
+    {
+      "name": "Vend",
+      "kind": "behavior",
+      "init_type_rel": "0x1b8f94",
+      "create_rel": "0x1b9034",
+      "vtable_rel": "0x4e9a60",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 88
+    },
+    {
+      "name": "Wander",
+      "kind": "other",
+      "init_type_rel": "0x1b31e0",
+      "create_rel": "0x1b3280",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1b32c4",
+      "size_bytes": 168
+    },
+    {
+      "name": "WatchAttraction",
+      "kind": "other",
+      "init_type_rel": "0x1b46fc",
+      "create_rel": "0x1b479c",
+      "vtable_rel": null,
+      "base_ctor_rel": "0x1b47e0",
+      "size_bytes": 176
+    },
+    {
+      "name": "ShadowBlot",
+      "kind": "behavior",
+      "init_type_rel": "0x0ef710",
+      "create_rel": "0x0ef7b0",
+      "vtable_rel": "0x4e36b8",
+      "base_ctor_rel": "0x1988b0",
+      "size_bytes": 496
+    },
+    {
+      "name": "BlotlingPuddle",
+      "kind": "behavior",
+      "init_type_rel": "0xca0c4",
+      "create_rel": "0xca168",
+      "vtable_rel": "0x4d9f34",
+      "base_ctor_rel": "0xca1ac",
+      "size_bytes": 112
+    }
+  ]
+}

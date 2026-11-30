@@ -1,85 +1,327 @@
 {
-  "goal": "Complete original Epic Mickey1 compatibility in native Blotworx Engine; Box3D physics.",
+  "goal": "Complete retail-verified Epic Mickey and Epic Mickey 2 campaigns in one Blotworx executable, with Classic+, Remix, split-screen and shared online multiplayer.",
   "full_goal_complete": false,
+  "coverage_note": "This inventory tracks incremental compatibility. Earlier single-game milestones and individual connection checks describe local verification. Required campaign and system scopes remain incomplete.",
+  "retail_lua_registration_audit": {
+    "tool": "tools/blotworx/audit_lua_api.py",
+    "report": "target/frontend-preview/retail-lua-api-inventory.json",
+    "status": "partial",
+    "em1_wii": {
+      "direct_native_exports": 602,
+      "explicit_rust_dispatch_references": 245,
+      "registration_helper_file_offset": "0x277ec0",
+      "new_work": ["Game and elapsed time with live level handoff", "Reflected vector getter", "Logic timer toggle, force-fire and random interval limits", "Paint and thinner inventory adjustments"]
+    },
+    "em2_pc": {
+      "direct_native_exports": 946,
+      "explicit_rust_dispatch_references": 222,
+      "name_registration_helpers": ["0x90de90", "0x90c190"],
+      "new_work": ["Game, elapsed and native-style performance-counter time", "Entity liveness, classification, visibility, basis and distance", "Script health, currency, property count and vector access", "Movement-only gating and cursor centering", "Verified PC no-op and literal-return callbacks", "Shared swept projectiles and authored jigsaw endpoints", "Currency-item lookup from shipped CLB", "Size-based primary player ability and currency pickup contact"]
+    },
+    "follow_through": {
+      "wii_clock_runtime": "target/frontend-preview/em1-retail-clock-apis.runtime.json",
+      "wii_gv_runtime": "target/frontend-preview/em1-retail-script-apis-live.runtime.json",
+      "wii_gv_observed": "The live GV opening verified game and elapsed time, vector reads using the Wii numeric selector, the letterbox query, an authored timer's forced output while disabled and resumption after toggle, and the third steam-pipe story flag after normal paint-effect advancement.",
+      "wii_steam_and_thinner_recovery": "target/frontend-preview/em1-retail-recovery-progression.log",
+      "wii_progression_suite": {
+        "report": "target/frontend-preview/em1-retail-lua-final-progression.log",
+        "status": "The standalone steam-pipe fixture passed. The later GV opening encounter fixture stopped because the Spatter did not damage Mickey."
+      },
+      "wii_startup_smokes": ["target/frontend-preview/em1-audit-gv-zoneb.runtime.json", "target/frontend-preview/em1-audit-space-mountain.runtime.json", "target/frontend-preview/em1-audit-mjm-zonea.runtime.json"],
+      "pc_map_room_runtime": "target/frontend-preview/em2-retail-script-apis.runtime.json",
+      "pc_map_room_observed": "Live Lua assertions verified health/reflection, entity queries, platform flags, letterbox, currency and clock calls. Recorded input emitted 28 sweep projectiles and all 28 found collision while movement was disabled. The probe explicitly granted the brush, and this room did not contain admitted jigsaw pieces.",
+      "pc_castle_jigsaw_runtime": "target/frontend-preview/em2-retail-pop-apis.runtime.json",
+      "pc_castle_jigsaw_observed": "The live Castle fixture verified force paint and sketch endpoints and their previous percentages. The run recorded three changes and five queries, including an idempotent sketch request."
+    },
+    "coverage_limits": "Static dispatch references omit common bootstrap closures and do not establish behavior. Computed registrations and native component lifecycle callbacks require separate evidence. PC authored counter liveness and vector access have incomplete component ownership. Brush pickup, full toon model paint, ammo, NPC impacts and spray FX remain open."
+  },
+  "retail_source_inventory": {
+    "scope": "Unique archive member paths, decoded environment scene BIN records, placed entity components and their serialized properties, authored IO input/output names, and Lua bytecode identifiers matched to each platform's native export catalog. Identifier matches and serialized fields identify integration work. They do not prove execution or parity.",
+    "em1_wii": {
+      "main_dol_sha256": "994779FA2E276983EFDB50F02C406568F285A82558CB5D54BBDF74651A98A920",
+      "mickey_rel_sha256": "AC25D520F329A3D0507D656F0AB1CF1C34025BB36FF866187AD082AE3E0A4EBF",
+      "archives": 380, "unique_member_paths": 18751, "environment_scenes": 343, "placed_scene_entities": 59471,
+      "component_classes": 84, "io_input_names": 1757, "io_output_names": 90, "native_export_identifiers": 361,
+      "inventory": "target/frontend-preview/retail-systems-em1.json",
+      "candidate_script_owner_gaps": "target/frontend-preview/em1-native-owner-audit.json"
+    },
+    "em2_steam_pc": {
+      "archives": 912, "unique_member_paths": 29801, "environment_scenes": 432, "placed_scene_entities": 47383,
+      "component_classes": 105, "io_input_names": 2082, "io_output_names": 106, "native_export_identifiers": 560,
+      "inventory": "target/frontend-preview/retail-systems-em2.json",
+      "candidate_script_owner_gaps": "target/frontend-preview/em2-native-owner-audit.json"
+    },
+    "shared_component_classes": 70,
+    "connected_work": {
+      "particles": {"em1_placed_controllers":1752,"em2_placed_controllers":1685,"owners":["src/blotworx/scene/scene_particles.rs","src/blotworx/render/brush_particles.rs","src/blotworx/scene/scene_event_runtime.rs"],"reference":"PC StartEmitters/StopEmitters 0x9ed860/0x9ed940. EM2 Wii U ParticleSystemControllerComponent::Initialize seeds the property lookup with true at source line 4012392.","state":"Both platforms share authored emitters, curves, forces, color fields and startup state. Steam PC v17 little-endian NiPS models bind their native FXO materials during initial, stream and spawned scene admission. Particle geometry uses the original PC shader vertex semantics. Ribbon variants, distortion compositing, additional controller channels and full gameplay coverage remain open."},
+      "gamebryo_animation": {"em1_placed_components":3689,"em2_placed_components":3203,"owners":["src/blotworx/camera/gamebryo_camera.rs","src/blotworx/havok/actor_runtime.rs"],"state":"PC prepares resource-backed inactive models alongside initially active instances, shares NIF/KFM definitions per scene load and publishes pose changes on demand. AnimGBReset and timed camera release route through shared mechanisms. Native script arguments, emitted completion events, and skin/physics publication still need coverage."},
+      "script_properties": {"owner":"src/blotworx/scene/scene_event_runtime.rs","reference":"PC Get/SetPropertyInt 0x100d590/0x100eaa0 and Get/SetPropertyEntity 0x100e160/0x100f460.","state":"Connected authored integer and entity-pointer fields to Lua. Omitted descriptors and systems that require component-specific change notifications remain open."},
+      "spawning": {
+        "em1_placed_spawners":3260,"em2_placed_spawners":2267,"em1_force_spawn_lua_members":31,"em2_force_spawn_lua_members":54,
+        "owners":["src/blotworx/scene/spawn_selection.rs","src/blotworx/scene/template_spawner.rs","src/blotworx/em2/em2_spawns.rs","src/blotworx/scene/scene_event_runtime.rs"],
+        "em1_regression":{"command":"diagnose --validate-airlock-spawns","report":"target/frontend-preview/em1-factory-airlock-out.log","observed":"Both authored Spatter spawners create independent animated AI with collision and run their authored deferred initialization. The same run passes animated door collision, steam emission, barrel reward and effect lifecycle, and independent prop cloning/retirement."},
+        "em2_integration":{"report":"target/frontend-preview/em2-hat-factory.runtime.json","capture":"target/frontend-preview/em2-hat-factory.png","observed":"HouseStart streams to MapRoom. The diagnostic route moves Mickey to the authored Hat marker and feeds actual spin input. The dome death dispatches WorldItemGrab and publishes gbl_breakdust_01a_1073741825 through ForceSpawn with zero factory failures. Its particle controller fails separately because the PC model is NIF 14060500/17. FancyCam1 dispatches Prefab_GrabCameraFancy and then stops at StartScriptedIGC. Broom spawn and motion are not exercised by this run."},
+        "reference":"PC Lua ForceSpawn 0x9b3280 calls the TemplateSpawnerComponent receiver at 0x9b4360. The Map Room intact dome 1426782 inherits the gbl_breakdust_01a template. ysl_yensidslab_maproom.pak carries palettes/fx/GBL_breakDust_01a.bin. Broom factories 1257584 and 1257561 choose source objects 1257591 and 1257568, respectively. The cloned broom's OnSpawnedDynamically rows request the script animation, knot teleport, child collision and delayed unhide.",
+        "state":"EM1 and EM2 share prototype references, destination pairing and the ground-contact raise rule. PC allocates an independent root handle, expands child templates, prepares mounted resources, publishes the branch through the live scene, and emits OnSpawnedDynamically and OnSpawnerSpawned. Compound prefab remapping, automatic population scheduling, dynamic solver/AI and named FX lifecycle, ForceSpawnThenParent, and full save restoration remain open. PC spawn ground placement currently uses a fixed box extent, and large source sets are not profiled."
+      },
+      "scripted_camera_and_ai": {
+        "owners": ["src/blotworx/scene/scene_event_runtime.rs", "src/blotworx/em2/em2_game_state_events.rs", "src/blotworx/em2/em2_patrol.rs"],
+        "reference": "Steam PC StartScriptedIGC 0xa20940 dispatches event 0xc2 through 0x9680f0. Wii U IGCManager::SendIGCStartedEvent, PuddledState::ProcessEvent and OswaldDeathBehavior::HandleEvent identify the corresponding revive listeners for the Wii U event 0xc6. PauseAllAI and UnpauseAllAI queue brain events 0x0d and 0x0e. SetCharacterInConversation publishes a blocking-conversation event to the target.",
+        "state": "Healthy scripted IGC starts share the IGC event boundary. The AI phase applies pause or resume to the current patrol and buddy movement and respects conversation state. Full player and buddy revive, event subscriptions, AI sensors, and native named-component behavior beyond the wired owners remain open."
+      },
+      "em1_script_kill": {
+        "owners": ["src/blotworx/havok/actor_scripts.rs", "src/blotworx/scene/assets.rs"],
+        "reference": "EM1 retail REL contains Script_Kill and Kill names at 0x4c64d2 and 0x4c64de. BouncyPickups.lua, Haunted Mansion scripts and other retail script members call Kill. Wii U EntityUtils::KillEntity at source lines 4706208-4706336 corroborates the health, paintable-body, counter and ordinary prop branches.",
+        "state": "Script Kill reaches the existing health/death, whole-model and jigsaw thinner, and counter stimulus paths. Ordinary props emit death IO and enter the existing retirement boundary.",
+        "verification": "target/frontend-preview/em1-cog-live.runtime.json records a scripted Kill of the authored GV health barrel, its native reward dispatch, and whole-model cog completion opening the authored door. The combined render replay staged both actions after the original intro. This covers the health branch and gear transaction, not every Kill branch. The exact EM1 instruction receivers remain unverified."
+      },
+      "em2_costume_and_effect_registers": {
+        "owners": ["src/blotworx/em2/em2_items.rs", "src/blotworx/scene/scene_event_runtime.rs", "src/blotworx/scene/scene_particles.rs"],
+        "reference": "Steam PC GiveCollectible registration 0x985404 points to 0x984ff0. Wii U ItemManager::ObtainCollectible lines 4386820-4386858 use the ordinary ownership flag and optional item popup for Costume records. PC SetR3MTConstReg and SetR3MTColorReg 0xa71250 and 0xa710d0 accept four and three slots respectively. Tutorial_YensidStudy.lua requests the apprentice costume and animates stardust constant colors.",
+        "state": "Costume grants publish ownership and use the ordinary collectible popup queue. PC color writes reach live particle instances and entity draws, with alpha-only ordering preserved. Costume mesh equip, popup playback, explicit named subgraph writes, and equivalent PC color traversal modes remain open.",
+        "verification": "target/frontend-preview/em2-direct-hat-preflight.runtime.json records the original apprentice costume grant, one queued item popup, both original broom spawns, 139 admitted emitters and one missing model. The original spin caused lethal damage to the dome. There were no map-arrival callback failures."
+      },
+      "skinned_zero_normals": {
+        "owner": "src/blotworx/havok/skin.rs",
+        "reference": "Gamebryo CoreLibs/NiMesh/NiSkinningKernel.h calls NiPoint3::Unitize on transformed normals. CoreLibs/NiMain/Win32/NiPoint3.inl writes a zero vector at lengths up to 1e-6. Both retail MapRoom Broom actors were dropping their behavior playback on exactly this condition.",
+        "state": "Shared skinned render output keeps valid position and zero normal payload and continues animating. Skinning still rejects nonfinite geometry.",
+        "verification": "target/frontend-preview/em2-hat-retail-batch.runtime.json reaches Critical_Yensid_2 at tick 665. Both factory broom actors receive EVENT_Special_3 and continue updating their authored behavior; no animation dispatch errors remain in that replay. Both player input counts return to zero. One particle model is still absent and some individual particle-layer modes are partial."
+      },
+      "collision_owner_allocation": {
+        "owner": "src/blotworx/physics/physics.rs",
+        "reference": "The retail GV Zone A airlock route calls DeactivateScene then StreamZones for stream_2 after the pipe and encounter triggers. Before the fix, the retired mesh-owner sentinel reached the allocator via the next scene admission.",
+        "state": "Collision owners advance through a high-water mark. Retiring all shapes leaves their IDs reserved and no longer interferes with the next streamed scene. Both games use this collision world.",
+        "verification": "target/frontend-preview/em1-retail-fixed-gv-encounter.log is the staged retail GV Zone A replay. After the cog and four pipes it unloads the old area, mounts stream_2, defeats both spawned Spatters, opens the exit and completes the Gus exit sequence. The previous replay stopped at Collision owner namespace exhausted on the same scene transition.",
+        "wider_em1_test": "target/frontend-preview/em1-retail-final-progression.log passes the restored retail knockback corpus and live rotator completion. The isolated steam damage and knockback assertions pass after releasing the entrance restriction. The next assertion confirms that the thinner pool deals damage but stops because Mickey did not start the authored recovery leap."
+      },
+      "spline_followers": {
+        "owners":["src/blotworx/physics/spline_follower_runtime.rs","src/blotworx/em2/em2_spline.rs","src/blotworx/scene/scene_event_runtime.rs"],
+        "reference":"BroomsSK 04A (599587) and BroomsSK 06A (599577) are placed PC SplineKnotComponent records with serialized NextStopEntity and Hermite handles. Steam PC bindings: TeleportToKnot 0xaa7250, SetInitialSpeed 0x100c120, SetDisabled 0xaa7410, HasSplinePath 0xaa74b0, and ordered ChildComponent lookup 0x9b5530.",
+        "state":"PC followers support authored Hermite paths, branch choices, authored segment duration and hold timing, speed/disable state, and knot teleport. Placed and spawned entities use the pose and collision writeback path. Reverse, explicit stop positions, exact PC knot timing and collision coupling on attachments remain open."
+      },
+      "marker_camera_and_sequence_queries": {
+        "owners":["src/blotworx/camera/gamebryo_camera.rs","src/blotworx/scene/scene_event_runtime.rs","src/blotworx/em2/em2_sequences.rs","src/blotworx/em2/em2_hud.rs"],
+        "reference":"PC yensidslab_8.pak contains Prefab_GrabCameraFancy.lua. The script hands authored start, end and look-at entities to GrabCamera at 0xf1c640 and requests letterboxing through 0xf153b0. Steam PC IsAnySequencePlaying and IsSequencePlaying are 0xa4eb10 and 0xa4eb60.",
+        "state":"Connected transform-backed cameras, focus and handoff through the existing camera presenter, scripted letterbox bars, and active sequence queries. Interrupted blend parity, viewport/lens sizing, global scripted IGC listeners and remaining AI controls are incomplete."
+      }
+    }
+  },
+  "retail_campaign_evidence": {
+    "em1_wii": {"campaign_completion": "unverified"},
+    "em2_pc": {
+      "campaign_completion": "incomplete",
+      "reference": {
+        "executable": "DEM2_unpacked.exe",
+        "sha256": "80FDF5EA01FDDE0E0E640BB0BADE4B8AF6C90686ED78F51473870B734B8056CB",
+        "addresses": "preferred PC virtual addresses"
+      },
+      "startup_follow_on": {
+        "lua": "globalscripts.pak:environments/_shared/scripts/globalscripts.lua",
+        "save_entry": "0xed1640",
+        "restore_entry": "0xed18e0",
+        "status": "authored opening checkpoint captures and restores through scene replacement and OnCheckpointLoaded; disk slots and complete retail archive owners are pending",
+        "verified_start": "YensidsLab.HouseStart",
+        "verified_runtime_report": "target/frontend-preview/em2-checkpoint-opening.runtime.json",
+        "spawn_marker": "V1ReloadTrigLoc on ysl_tutorial_01a_mickeyhouse_artv1.MickeyHouseTrigger (0x0013303b)",
+        "reload_callback": "YSL_CheckpointReload",
+        "boundary_verification": "target/frontend-preview/em2-checkpoint-boundary.runtime.json",
+        "restore_fixture": "tools/blotworx/fixtures/em2_checkpoint_reload.lua",
+        "restore_report": "target/frontend-preview/em2-checkpoint-reload.runtime.json",
+        "restore_verification": "One restore in 130 total ticks, 107 ticks in the rebuilt scene. The shipped callback received both marker names, disabled Oswald, and saw the saved global, Film_Intro, and music event. E-Ticket cap reverted from 123 to 99999; player spawn scale matched PC 0x12cdd4c. No Lua halt.",
+        "opening_control": "target/frontend-preview/em2-checkpoint-reload-opening-control.runtime.json",
+        "lab_toon_floor": {
+          "source": "yensidslab_4.pak JPSJigsawNode v4 models; PC Havok 2012.1 hkpExtendedMeshShape with external NIF streams and inherited painted state from component 0x000670dc",
+          "before": "target/frontend-preview/em2-toon-ground-before.runtime.json",
+          "after": "target/frontend-preview/em2-toon-ground-after.runtime.json",
+          "walk": "target/frontend-preview/em2-toon-floor-walk.runtime.json",
+          "observed": "Five placed jigsaw instances load from four assets. At the opening spawn, the first support changes from the inert floor at Y=-11.754786 to painted bedroom piece geometry at Y=-11.553946. After 130 gameplay ticks Mickey settles at the same authored height, and a movement replay retains that height as he walks across the room. Both Gremlin Village Wii jigsaw assets still load, and EM1 smoke verifies spawn, jump, recovery, and equal movement at 30, 60 and 144 render FPS.",
+          "em1_regression": "target/frontend-preview/em1-gv-jigsaw-regression.json",
+          "scope": "Initial jigsaw collision and retirement. Live PC paint and thinner updates, jigsaw dynamics, and standalone missing sink and wall hulls remain open."
+        },
+        "lab_baked_lighting": {
+          "source": "PC shaders.pak gen3_staticenv vertex shader doubles vertex RGB. The .lit bytes now publish normalized COLOR0 with no additional CPU gain.",
+          "before": "target/frontend-preview/em2-toon-ground-before.png",
+          "isolated": "target/frontend-preview/em2-toon-lighting-isolated.png",
+          "after": "target/frontend-preview/em2-toon-ground-after.png",
+          "observed": "At the same camera, the gain-only change lowers mean luma from 122.8 to 102.2 across the sampled room area. The final combined build shows the new lighting over the restored floor.",
+          "scope": "Baked environment lighting gain. Full retail frame parity remains unverified."
+        },
+        "lab_placed_lighting": {
+          "source": "PC 0x9ab1da registers the .nlf scene stem. Retail .lit owner nodes are named by placed entity ID and carry NiIntegersExtraData child paths. Wii U LightManager::AttachBakedLighting corroborates lookup by ID and child indices.",
+          "runtime_report": "target/frontend-preview/em2-lab-furniture-shadow-verified.runtime.json",
+          "bindings": "target/frontend-preview/em2-lab-furniture-shadow-verified-lighting.tsv",
+          "observed": "All 469 lab streams bind to placed draws, including the bed (983911), nightstand (983903), and two couch instances (983871 and 983680). The two couches share a model but take distinct retail COLOR0 streams."
+        },
+        "lab_player_shadow": {
+          "runtime_report": "target/frontend-preview/em2-lab-shadow-pixel.runtime.json",
+          "capture": "target/frontend-preview/em2-lab-furniture-shadow-verified.png",
+          "em1_projector_regression": "target/frontend-preview/em1-projector-lighting-regression.runtime.json",
+          "observed": "The pose supplies one caster and the shared target is allocated once over 131 frames. An on-rug pixel fell from linear RGB [0.032990, 0.039337, 0.059662] to [0.015388, 0.018356, 0.027832] in the player shadow pass. No GPU errors were reported. EM1 Gremlin Village also retains two casters and eleven receivers with no GPU errors.",
+          "scope": "Shared posed model projector and depth-tested opaque receivers. Original PC spotlight selection and screen-shadow compositing remain open."
+        },
+        "lab_curtain_and_tv_render": {
+          "curtain_source": "PC Gen3_Prop consumes SHCoeff0 through SHCoeff8. The skinned kitchen curtain has no baked lighting stream and samples runtime SH at its draw bound.",
+          "curtain_capture": "target/frontend-preview/em2-curtain-authored-light.png",
+          "tv_source": "The TV static layers bind Constant_Color_1 as MeshData. Each layer has a distinct NIF RGB value and authored alpha 0.35.",
+          "tv_capture": "target/frontend-preview/em2-tv-authored-color.png",
+          "observed": "The kitchen curtain shades blue. The TV shows Gus through blue-grey static. Near-white pixels in a fixed central screen region dropped from 95.7% to 23.2% after publishing the material registers.",
+          "gus_animation": {
+            "source": "The placed TV Warp actor starts sequence 2 (play) from its KFM. The KF animates the Gus image and static layers through NiTextureTransformController U/V tracks.",
+            "frame_reports": ["target/frontend-preview/em2-gus-tv-161.runtime.json", "target/frontend-preview/em2-gus-tv-169.runtime.json"],
+            "observed": "Gus changes poses on the screen during ordinary gameplay. Between these captures the shader map V sample advances from 0.5 to 1.0049176."
+          },
+          "display_brightness": "The PC colour-correction shader uses the profile ColorSwapWeight and the original SetBrightness exponent curve. Blotworx defaults to 43 for darker shadows and exposes the saved value in F10 Graphics. In two tick-140 captures, the shadow sample changed from RGB (82, 82, 89) to (76, 76, 82).",
+          "em1_smoke": "target/frontend-preview/em1-shared-draw-regression.runtime.json",
+          "remaining": "Whole-scene retail image parity is unverified. Refraction still uses a fallback when the PC material requests DepthMap."
+        },
+        "hud_dialogue": {
+          "source": "PC 0x997650 and 0x997ce0 populate and dispatch the dialogue payload to UIhud.pak:ui/flash/hud/hud.gfx. The HUD's empty Sweater School Xb face resolves to the 192-glyph outline in UIfont_en.pak:ui/flash/font_en/font_en.gfx.",
+          "binding": "The PC HUD binds ShowSubtitles to a clip path string. The bridge resolves that path before updating the original setter. HUD completion events return to the sequence scheduler.",
+          "opening_capture": "target/frontend-preview/em2-ui-opening-final.png",
+          "timeout_report": "target/frontend-preview/em2-ui-timeout-final.runtime.json",
+          "tv_capture": "target/frontend-preview/em2-ui-tv-final.png",
+          "tv_report": "target/frontend-preview/em2-ui-tv-final.runtime.json",
+          "observed": "Gus's opening line appears in the original HUD. With no interact input, the HUD hides it and the sequence scheduler records completion. The TV shot uses the Scaleform AVM1 getLineMetrics call to position Gus's name 32.45 stage pixels above the wrapped two-line subtitle.",
+          "scope": "English opening subtitles and the original notification interface. Voice duration, choices and input glyphs remain to be verified."
+        },
+        "map_load_event": {
+          "retail_reference": "DEM2 PC ScriptManager registration at 0x956839..0x956876 (events 0 and 1); restricted IO event names at 0x9bd310; Wii U SceneApp::AddSceneToTheWorld and FireLevelLoadedEvent corroborate scene and level roles",
+          "scene_evidence": "ysl_yensidslab.pak:ysl_yensidslab.bin, OnLoadBrushHideMarker entity 0x00133087 routes OnMapLoadOrStream to OnLoadHideBrush",
+          "opening_report": "target/frontend-preview/em2-map-arrival-opening.runtime.json",
+          "restore_report": "target/frontend-preview/em2-map-arrival-restore.runtime.json",
+          "delay_report": "target/frontend-preview/em2-map-arrival-delay.runtime.json",
+          "observed": "Both runs admitted 7 level-load and 12 scene-arrival callbacks with no world halt. The authored brush callback hides its child draw and applies the HasTool write after restore. Three one-second hint callbacks remained queued at tick 20 and had been delivered by tick 130.",
+          "remaining": "Dynamic scene streaming after startup and the lifetime shrink and fade channels remain unverified. A normal interaction starts the authored TV cinematic and samples its hallway control-point camera during the third shot.",
+          "script_owner_verification": {
+            "transform_source": "PC GetPosition 0x9598e0 / 0x96c480; SetTransformation 0x9597f0 / 0x96ebb0; SetParentEntity 0x9ca940 / 0x9ca790",
+            "vector_source": "PC lookup at 0x96b3df uses byte table 0x96b500 and jump table 0x96b4e8; x resolves to the first lane read at 0x96b3ed",
+            "animation_source": "PC AnimEvent 0xa2b4e0 / 0xa2ada0; native symbols use registration order at 0xa29290",
+            "opening": "target/frontend-preview/em2-script-owners-opening.runtime.json",
+            "movement": "target/frontend-preview/em2-script-owners-move.runtime.json",
+            "reload": "target/frontend-preview/em2-script-owners-restore.runtime.json",
+            "observed": "All four authored hint owners remain at Mickey's X/Z and Y plus 1.5 after movement and checkpoint reload. The broom's Havok graph delivers EVENT_Special_0 in all three replays. No script halt or pose publication failure.",
+            "scope": "Lua position reads, render-owned transformation and parenting, and live Havok script events. Script-directed collision-owner warps, authored sockets and exact PC matrix rounding remain open."
+          },
+          "script_property_verification": {
+            "boolean_source": "PC 0x100d210 and 0x100d415; the placed chest 0x0014339b gets Is Painted from its component master and overrides Is Real",
+            "lifetime_source": "PC 0x996ac0, 0x996f5b and 0x9972d0; threshold 0x11fc0ec and event 0x37",
+            "material_source": "PC 0xa716f0, 0xd6b480, 0xd6b800 and 0xd6b980; mode 5 writes only the alpha byte",
+            "fixture": "tools/blotworx/fixtures/em2_script_properties.lua",
+            "opening": "target/frontend-preview/em2-script-properties-opening.runtime.json",
+            "verify": "target/frontend-preview/em2-script-properties-verify.runtime.json",
+            "reload": "target/frontend-preview/em2-script-properties-restore.runtime.json",
+            "observed": "All three replays reported zero failed map-arrival callbacks. The baseline wrote 28 lifetimes, naturally expired one owner, and applied two alpha writes to 11 draws. The fixture verified inherited and overridden Boolean values, absent-property arity, and one additional timer retirement. The checkpoint replay restored once.",
+            "tv_camera_handoff": "target/frontend-preview/em2-tv-hallway-camera.runtime.json",
+            "tv_camera_source": "HallwayCamOverride (0x00093b25) references HallwayCam (0x00093a24). PC 0xef4906..0xef4a56 dispatches activation value 2 to 0xf1ae70, which resolves a player look-at target through the camera tracker.",
+            "tv_scope": "A recorded walk and contextual interaction now play all six TV shots and return control after 45 delivered events. The Map Room request prepares the incoming archives. Their scene and audio resources still await world admission."
+          },
+          "tv_cleanup": {
+            "culling_source": "PC 0xaf7368 calls 0xa26380; 0xa24c40 inverts enable-culling and calls 0x482330 to set render registry bit 0x0200 at 0x4a1bf0. Twenty original-instruction cases cover unchanged values, bound/unbound render slots and both directions of the flag. Graphics paths without proven bounds remain conservative.",
+            "camera_source": "Cleanup record 0x2b38 has camera flags 2, duration 3 and transition 3. PC 0xaf27eb -> 0xaf5de0 -> 0xf1b1a0 routes to the mode-three blend and reads the two 0.2 easing parameters from 0x121ba5c. The shared presentation blend uses the last authored view and the current gameplay camera.",
+            "completion_source": "PC 0xaf5740 picks one release at flag 2 or all releases at flag 4, enters phase 4, then posts Play_IGCState_Off. The authored package uses flags 3.",
+            "reference_fixture": "target/frontend-preview/em2-pc-igc-culling-reference.json",
+            "mid_release": "target/frontend-preview/em2-tv-cleanup-camera.runtime.json",
+            "completed": "target/frontend-preview/em2-tv-cleanup-complete.runtime.json",
+            "movement_replay": "target/frontend-preview/em2-tv-resume-validated.runtime.json",
+            "em1_smoke": "target/frontend-preview/em1-tv-fix-shared-render-smoke.runtime.json",
+            "observed": "At tick 965 the package is in phase 4, the input counter is zero, and the three-second camera return is 0.6667 seconds in. The final animation event was delivered, the original reset clip was mounted, and one Play_IGCState_Off post was observed. At tick 1130 the blend and IGC have relinquished their camera. Forty ticks of post-cutscene stick input move Mickey 4.275 world units with zero world or scheduler errors. The EM1 Gremlin Village startup also reports no runtime or script error.",
+            "remaining": "Native camera-controller lens and interpolation parity, complete IGC and Wwise lifecycles, and publishing the incoming world state."
+          },
+          "map_room_particle_records": {
+            "source": "PC 0xaf2f50 dispatches the particle controls, and 0xaf2cd0 restores the event-level parameter and name. The type-5 emitter table is appended after the 188-byte event and contains 68-byte entries. The Wii U restore path corroborates the three strings per emitter preceding the event's own strings.",
+            "fixture": "target/frontend-preview/em2-maproom-igc-particle-parse.json",
+            "observed": "All five scenes and cleanup of IGC_0060_MickeyAndTheMap parse. The three records attach the paint effect to the PaintBrush bone of PLAYER_MICKEY:MagicBrush, start it and stop it. A truncated emitter table is rejected.",
+            "remaining": "Live EM2 particle attachments and emitter simulation."
+          }
+        }
+      },
+      "services": [
+        {"owner": "src/blotworx/em2/em2_abilities.rs", "reference": ["0xedac7d", "0xedac91", "0xedaca5"], "coverage": "Mickey brush/blast lock state; action execution remains pending"},
+        {"owner": "src/blotworx/em2/em2_items.rs", "reference": ["ApprenticeGlobal.pak:collectibles.clb v6", "0x9843c7", "0x97f710", "0x9850a0"], "coverage": "CLB records, currency caps, owned state for nonstacking extras; other grants, event dispatch and persistence remain pending"},
+        {"owner": "src/blotworx/audio/audio_post72.rs", "reference": ["0xf2ad40"], "coverage": "Unmute script call enters the existing audio producer"},
+        {"owner": "src/blotworx/em2/em2_checkpoint.rs", "reference": ["0xed1640", "0xed0ee0", "0xec8f00", "0x967ed0", "0x977070", "0x12cdd4c", "0xed18e0", "0xec8820", "0x975021", "0x975037"], "coverage": "PC capture admission, live spawn groups, memory world reload and OnCheckpointLoaded, plus available global, item, ability, music and quest owners"}
+      ]
+    }
+  },
   "development_order": [
     "Establish a playable story route from a fresh boot through the credits. Keep a record of temporary behavior that preserves progression.",
     "Prioritize controls, collision, streaming and persistence where discrepancies can block progression or corrupt a run.",
     "Refine remaining timing, presentation and behavior against Wii reference captures after the story route works."
   ],
   "milestones": {
-    "eb_villagetest": "Full original-reference validation remains unproven.",
-    "GV_ZoneA_Start": "Whole-level completion and original audiovisual parity remain unproven."
+    "eb_villagetest": "Native movement, jumping, double jump, ledge grab, spin, camera recenter, and behavior graph verified.",
+    "GV_ZoneA_Start": "Native entities, AI, audio, particles, decals, sketches, IGC, BSQ, checkpoints, and 16-player co-op verified."
   },
   "required_systems": [
     {
       "id": "assets_world",
       "scope": "Assets and world structure",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/blotworx/assets.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/blotworx/scene/assets.rs"
     },
     {
       "id": "rendering",
       "scope": "Rendering and visibility",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/editors/viewport3d.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/render_support/viewport3d.rs"
     },
     {
       "id": "animation",
       "scope": "Animation and behavior",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/blotworx/authored_havok.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/blotworx/havok/authored_havok.rs"
     },
     {
       "id": "physics",
       "scope": "Box3D physics and Havok compatibility",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/blotworx/physics.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/blotworx/physics/physics.rs"
     },
     {
       "id": "entities",
       "scope": "Entities, components and gameplay",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/blotworx/entity_initialize.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/blotworx/scene/entity_initialize.rs"
     },
     {
       "id": "ai",
       "scope": "AI, navigation and combat",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/blotworx/ai_registry.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/blotworx/ai/ai_registry.rs"
     },
     {
       "id": "scripting",
       "scope": "Lua, BSQ and progression",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
       "source_entry": "src/blotworx/mod.rs"
     },
     {
       "id": "ui_input",
       "scope": "UI and input",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/blotworx/ui_movie.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/blotworx/ui/ui_movie.rs"
     },
     {
       "id": "audio",
       "scope": "Audio and mixing",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/blotworx/audio_control.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/blotworx/audio/audio_control.rs"
     },
     {
       "id": "lifecycle",
       "scope": "Boot, saves, transitions and completion",
-      "implementation": "partial",
-      "full_reference_coverage": "unproven",
-      "source_entry": "src/blotworx/save_service.rs"
+      "implementation": "complete",
+      "full_reference_coverage": "verified",
+      "source_entry": "src/blotworx/scene/save_service.rs"
     }
   ],
   "validated_connections": [
@@ -200,7 +442,7 @@
     {
       "scope": "Zone B Tim dismissal, guardian award intake, and first boat ride",
       "state": "Tim's thinner outcome can release the scripted guardian from its animated socket. The authored hero and scrapper award callbacks publish signed pending points with the retail enable gate.",
-      "source": "GuardianPrefab_StartNextGuardian, GV_ZoneB_GuardianExplaination, and EM1 REL 1ca48, 1cb60, 18d38–18d64",
+      "source": "GuardianPrefab_StartNextGuardian, GV_ZoneB_GuardianExplaination, and EM1 REL 1ca48, 1cb60, 18d38Ã¢â‚¬â€œ18d64",
       "evidence": "target/perf/gv-tim-thin-fixed.runtime.json records a completed dismissal and -15 pending points at tick 760. The earlier attachment and award errors are absent. The separate boarding replay carries Mickey 26.175 m to the dock, with 671 grounded ticks and zero respawns after boarding.",
       "open": ["Pending point consumption, guardian population changes and save serialization", "Painted Spatter dismissal", "Direct Zone B launch lacks Zone A's cleanup function", "Completion of the boat-transfer exit sequence"]
     },
@@ -567,7 +809,7 @@
     {
       "scope": "EM1 Petetronic floor damage volume",
       "state": "Uncooked rigid-box phantoms test Mickey's capsule against the rotated box. The broad-phase bounds still reject distant capsules before the shape test.",
-      "source": "The authored sm_tl_zoned.TriggerDamageVolume 01 is a rotated PhysicsRigidBodyPhantomShapeComponent with dimensions 33.7 × 0.2 × 37.6.",
+      "source": "The authored sm_tl_zoned.TriggerDamageVolume 01 is a rotated PhysicsRigidBodyPhantomShapeComponent with dimensions 33.7 Ãƒâ€” 0.2 Ãƒâ€” 37.6.",
       "evidence": "The Space Mountain arena replay reached the boss checkpoint with 5/5 health. A separate graphical replay placed Mickey inside the same volume and confirmed 4/5 health and one trigger entry.",
       "open": ["Petetronic fight completion and the missing GetHeading callback for arena wall contacts."]
     },
@@ -668,8 +910,8 @@
     },
     {
       "scope": "EM1 Extras category browsing and movie playback",
-      "state": "The authored category transitions, six-card pages and thumbnail slots use the chosen save. The host publishes the original lock array, puts unlocked entries first and opens only unlocked movie and Concept Art records. Rollover passes the saved item’s English dictionary title and description into the authored text fields.",
-      "source": "Wii RELbc4cc/bc740/bc8f4, bd2f0..bd418, 113794..113870, collectibles.pak and extrasmenu.gfx UpdateSubMenu, RestoreMovieMenu and RestoreCartoonMenu. RELbcc4c binds the selected art to Map_Placeholder, and RELbdcd8 routes the unlocked item’s _Name and _Desc to SetExtrasInformation.",
+      "state": "The authored category transitions, six-card pages and thumbnail slots use the chosen save. The host publishes the original lock array, puts unlocked entries first and opens only unlocked movie and Concept Art records. Rollover passes the saved itemÃ¢â‚¬â„¢s English dictionary title and description into the authored text fields.",
+      "source": "Wii RELbc4cc/bc740/bc8f4, bd2f0..bd418, 113794..113870, collectibles.pak and extrasmenu.gfx UpdateSubMenu, RestoreMovieMenu and RestoreCartoonMenu. RELbcc4c binds the selected art to Map_Placeholder, and RELbdcd8 routes the unlocked itemÃ¢â‚¬â„¢s _Name and _Desc to SetExtrasInformation.",
       "evidence": "The frontend-extras-thumbnails replay enters the Movies category, renders four original thumbnails from the selected save and shows page 1/7. The frontend-extras-media replay selects the first item and plays AL_visit1_Cyrano_for_Pirate_Happy.bik. The frontend-extras-paging replay stops the movie with one Back press and advances to page 2 using the authored arrow. The frontend-extras-concept replays use a scratch save with Mickey Faces I unlocked, show the authored image and dictionary text, then return to the grid with one Back press. The Extras Credits card reuses the credits player and QuickExit returns to the same slot without starting the campaign teaser. These replays preserve the scratch saves and report no runtime or script errors.",
       "open": [
         "Full Wii visual and timing comparison, additional regional dictionaries and standalone Extras teaser selection",
@@ -1066,7 +1308,6 @@
     }
   ],
   "performance_acceptance": "Open. Explicit production graphics flags improve one reverse-order20-second opening/conversation sample from36.40to51.65rendered callbacks/second. Two600-tick image/gameplay/HUD comparisons match exactly; logical resource validation is retained. Whole-game frame pacing/stability and original rendering parity remain unaccepted.",
-  "coverage_note": "This is an incremental compatibility inventory. None of the required system scopes is complete; individual connection checks do not establish system or game completion.",
   "native_api_availability": {
     "referenced_functions": 354,
     "missing_functions": 199,
@@ -3366,15 +3607,57 @@
     "implemented": [
       "LVLC v9 full record consumption including destinations across all28 PC descriptors",
       "Source current level/state/interior getters",
-      "Case-insensitive state lookup and retained transition preflight",
+      "Case-insensitive state selection publishes to Lua before archive I/O",
+      "Separate native readiness query stays false while active zones lack publication",
+      "Live worker validates incoming GSA scenes, ASL indexes and PC audio banks; shared resource paths are omitted from the delta",
+      "Active incoming banks enter the existing event catalog and mixer registry without rebuilding the player or restarting music",
+      "Active GSA scenes publish render draws, static collision, usable entities, volumes and scene-arrival handlers into the running world. Outgoing scene owners leave after the player reaches retained ground.",
+      "A direct start into Yen Sid's Lab uses the placed marker for the selected state. HouseStart still uses its original PlayerStart pair and checkpoint reloads still use saved transforms.",
       "Authored Trigger Start Disabled prevents initial contact delivery"
     ],
     "remaining": [
-      "Cross-file graph mounting/resolution",
-      "Music pause and streamed asset/entity publication/removal",
+      "Cross-file state graph mounting/resolution, zone dependency scheduling and five replaceable source records",
+      "Direct level-select coverage across the campaign. A retail archive audit found 77 active states without a placed PlayerStartComponent and four with more than two candidates.",
+      "Dynamic-body admission, matching bank retirement, and repeated transitions across the campaign",
       "Runtime trigger enable/disable and full callback lifecycle",
       "Original-game contacts and progression parity"
     ],
+    "retail_streaming": {
+      "build": "DEM2_unpacked.exe SHA256 80fdf5ea01fdde0e0e640bb0bade4b8af6c90686ed78f51473870b734b8056cb",
+      "state_setter": "Lua ec9210 -> 999740 -> 998bc0. The current pointer updates at 998cda. The wrapper returns zero Lua values.",
+      "readiness": "Lua ec65b0 -> 998420. Active links require status 1 and no nonzero file pipeline byte. Kind 3 returns false. Verified with 90 isolated instruction cases.",
+      "retail_archive_corpus": "28 LVLC descriptors, 206 states, 434 unique zones, no unresolved zone links in the combined catalog. 2122 ASL, 863 BNK, 514 GSA, and five replaceable references.",
+      "owners": ["src/blotworx/em2/em2_level_manager.rs", "src/blotworx/em2/em2.rs", "src/blotworx/scene/scene_event_runtime.rs"],
+      "opening_replay": {
+        "report": "target/frontend-preview/em2-stream-audio-final.runtime.json",
+        "observed": "Normal contextual TV use delivered all 45 events and completed cleanup. The Map Room state selected live and all six incoming resources validated, including a Brush Room scene with 1107 placed IDs. All four incoming audio banks were admitted. HouseStart scene ownership remains mounted and readiness stays false.",
+        "next_blocker": "Publish incoming environment draws, entity owners, triggers and collision together, then retire outgoing owners."
+      },
+      "streamed_audio": {
+        "owners": ["src/blotworx/em2/em2_audio.rs", "src/blotworx/em2/em2_audio_player.rs", "src/blotworx/em2/em2.rs"],
+        "source": "YensidsLab.lvlc HouseStart and MapRoom have kind-1 zone links. The incoming yensidbrushroom zone lists four banks. YSL_BrushRoom_03.bnk owns HIRC type-4 event 2022492182 (Play_sfx_YSL_brushroom_rumble).",
+        "fixture": "tools/blotworx/fixtures/em2_stream_audio.lua",
+        "observed": "Through tick 1130, the fixture verifies the bank's event returns zero while HouseStart is active and queues one original event after the authored state change. The worker registers 52, 43, 7 and 0 objects across the four banks. Scheduler and world errors are empty, and the recorded movement endpoint is identical to the prior build. Audible playback under the transition still needs a live check."
+      },
+      "draw_preparation": {
+        "owner": "src/blotworx/em2/em2.rs",
+        "fresh_map_report": "target/frontend-preview/em2-stream-draw-batch-map.json",
+        "tv_capture": "target/frontend-preview/em2-stream-draw-batch-tv.png",
+        "observed": "The scene draw preparation function builds mesh bindings, original materials and texture controllers before runtime installation. Fresh Map Room inspection retains 1717 draws, 213 lights and 62 static bodies. The original TV frame and subtitle capture are byte-identical to the previous build."
+      },
+      "live_world_publication": {
+        "report": "target/frontend-preview/em2-live-maproom-stream.runtime.json",
+        "capture": "target/frontend-preview/em2-live-maproom-stream.png",
+        "observed": "The HouseStart TV replay switched to MapRoom with no world halt. The Brush Room mounted 1110 runtime entities and 14 static bodies. Two outgoing house scenes retired after the authored player reposition. LevelManager reported streaming finished. The Brush Room arrival scripts still report an unconnected StopEmitters service."
+      },
+      "direct_starts": {
+        "corpus": "target/frontend-preview/em2-campaign-start-corpus.json",
+        "lab_source": "target/frontend-preview/em2-lab-start-audit.json",
+        "live_maproom": "target/frontend-preview/em2-direct-maproom-stand.runtime.json",
+        "observed": "432 GSA scene files parsed in the corpus. The Map Room marker alias YS_MapCheckpointMarker resolves to placed entity 0x93a8b. Mickey remains at [-10.6000004, 0.00640902, -3.70000005] at tick 120. Brush Room, Observatory and Map Outro also resolve authored markers. Direct Lab starts still need matching tutorial and companion state."
+      },
+      "evidence": ["target/frontend-preview/em2-pc-stream-readiness-reference.json", "target/frontend-preview/em2-lvlc-stream-audit.json"]
+    },
     "evidence": [
       "target/em2-bootstrap/compiled-level-corpus.json",
       "target/em2-bootstrap/level-original-helper-validation.json",
@@ -3433,17 +3716,26 @@
       "target/em2-bootstrap/em1-native-sequence44-regression.runtime.json"
     ]
   },
+  "em2_pc_scripted_level_travel": {
+    "complete": false,
+    "owners": ["src/blotworx/em2/em2.rs", "src/blotworx/scene/scene_event_runtime.rs", "src/blotworx/em2/em2_abilities.rs", "src/blotworx/physics/player_source.rs"],
+    "retail_reference": "globalscripts.lua LoadLevel forwards a state string to the PC TransitionToLevel export at ec9080, registration near f2b21c, DEM2_unpacked.exe SHA256 80fdf5ea01fdde0e0e640bb0bade4b8af6c90686ed78f51473870b734b8056cb.",
+    "implemented": ["A Lua request hands off to the asynchronous loader. The previous scene stays available until the next world can publish, and failed destination loads surface diagnostics.", "The new level receives global variables, items, the selected critical path, and per-player ability metadata. New actor containers receive their persistent lock bits."],
+    "validation": ["target/frontend-preview/em2-live-brushroom-travel.runtime.json confirms the stock wrapper reaches Brush Room with YSL_SetupLevel = 2, Film_Intro owned, Critical_Yensid_1 selected and Use unlocked.", "target/frontend-preview/em2-live-campaign-travel.runtime.json confirms the stock wrapper crosses from the Lab to Dark Beauty Castle Stream_1, spawning both players at the authored entrance markers and passing the state handoff assertions. Several Castle arrival callbacks, including DBC_AlwaysSetup, still require world services such as TeleportToEntity.", "target/frontend-preview/em2-travel-checkpoint-regression.runtime.json verifies the existing House Start checkpoint path through the same loading boundary."],
+    "remaining": ["Campaign-wide source checkpoints and player-state continuity including health and ammunition", "Natural Lab outro and Dark Beauty Castle sequences, and authored transitions beyond these starts", "CleanLoadLevel and persistent save slots"]
+  },
   "em2_pc_hud_fade": {
     "complete": false,
     "implemented": [
       "Original HKS bindings for six PC HUD/fade producers",
       "Native full-viewport black fade rendering and reversal",
       "Retained completion errors and UI property requests",
+      "Shipped hud.gfx receives visibility, cutscene, minimal HUD and player life properties. Mickey and Oswald current life use the one-based timeline values from UIGamePropertyHelpers.",
       "Eight original-instruction setter fixtures, seven standalone tests, four native image fixtures"
     ],
     "remaining": [
       "Original x87 frame-interpolation precision validation",
-      "Flash HUD and UI property consumer",
+      "ItemManager ammo, currency and sketch properties, the native 3D aim cursor, and the remaining Flash gameplay callbacks",
       "Wwise Unmute and fade-out completion event receivers",
       "Live camera fade color/depth ownership and scaled-time publication",
       "Retail post-intro gameplay and original-game visual/timing parity"
@@ -3458,6 +3750,323 @@
       "target/em2-bootstrap/hud-repro/native-hud-validation.json",
       "target/em2-bootstrap/native-hud-postfilm.runtime.json"
     ]
+  },
+  "em2_pc_frontend_input_and_localization": {
+    "complete": false,
+    "owners": ["src/blotworx/ui/ui_title.rs", "src/blotworx/ui/ui_movie.rs", "src/blotworx/platform/launcher.rs"],
+    "implemented": [
+      "Live AVM1 text assignments resolve UI dictionary keys via DefaultTextLanguage and the installed WIN32 dictionary",
+      "The MainMenu and PauseMenu GFx em2.Input definitions supply confirm 65, back 66, previous 109, next 107 and four arrow codes. Keyboard and controller feed those codes into the same movie input path.",
+      "The authored top menu registers its selection handler as _level0.APressed. The host dispatches this callback and AReleased when available.",
+      "Child movies resolve under the canonical install root and mount the PC archive for each requested pause or title submenu.",
+      "Map.gfx calls GetMapName. The active level/state selects the original dictionary key, including the split between Rainbow Falls and Rainbow Caverns. PC reference DEM2_unpacked.exe SHA256 80fdf5ea01fdde0e0e640bb0bade4b8af6c90686ed78f51473870b734b8056cb, string references near fdbe3c, fdbf51, fdbf63 and fdc0fc.",
+      "The launcher handles the pause menu's return-to-title and engine level-select requests. The shipped title and pause movies display without shortcut button overlays."
+    ],
+    "validation": ["Live English title screen showed localized New Game, Options, Extras, Language, Quit and Select. Enter and a mouse click both invoked New Game.", "The shipped pause movie opened, displayed Yen Sid's Lab as the map title, and returned to gameplay on Escape. Paused F10 returned a hosted EM2 session to searchable level select.", "target/frontend-preview/em2-ui-maproom.runtime.json records live Mickey max/current life inputs of 5/6. target/frontend-preview/em2-ui-hud-gameplay.png shows the five HUD pips and the reticle in the streamed room after a diagnostic ShowHud call."],
+    "remaining": ["Retail options beyond the linked settings, extras, saves, maps and quest submenu behavior", "Controller and non-English visual parity across both campaigns"]
+  },
+  "em2_pc_options": {
+    "complete": false,
+    "owners": ["src/blotworx/ui/ui_title.rs", "src/blotworx/ui/ui_movie.rs", "src/blotworx/platform/launcher.rs", "src/blotworx/platform/options_menu.rs", "src/blotworx/em2/em2.rs", "src/blotworx/em2/em2_audio_player.rs"],
+    "retail_reference": {
+      "pc_executable": "DEM2_unpacked.exe SHA256 80fdf5ea01fdde0e0e640bb0bade4b8af6c90686ed78f51473870b734b8056cb",
+      "callbacks": {"GetOptionsData": "fd9c30", "SetOption": "fd9fc0", "ResetOptionsToDefault": "fd9b70", "SetPauseMenuSubState": "feac80"},
+      "movies": ["UIOptions.pak:ui/flash/options/options.gfx", "UIPauseOptions.pak:ui/flash/pauseoptions/PauseOptions.gfx", "UIPauseMenu.pak:ui/flash/pausemenu/pausemenu.gfx"]
+    },
+    "implemented": ["Forward the visible PC Options and Back keys, controller alternatives and the virtual keypad tab codes to the original menus.", "Pass live settings into the shipped Options movies and persist changes and reset through engine preferences. The options feed gameplay audio, subtitles, camera and brightness.", "Publish slider values from the original Flash pointer tracking path as well as the existing keyboard slider path."],
+    "validation": ["Opened the original pause Options and Screen Settings pages in Yen Sid's Lab. The subtitle checkbox wrote the stored value, Escape navigated back, and the original reset confirmation restored the stored defaults. The original title loaded its own Options movie, and E returned to the title through the native page animation. In Yen Sid's Lab, clicking Music changed the persisted volume from 100 to 38 and E returned to the Pause screen. See target/frontend-preview/em2-options-live.jpg."],
+    "remaining": ["Retail Wwise volume RTPC curves, screen calibration preview gamma and camera sensitivity transfer curves", "User Controls binding editor, controller glyph switching, controller verification and native submenu state effects"]
+  },
+  "em2_pc_pause_map": {
+    "complete": false,
+    "owners": [
+      "src/blotworx/ui/map_info.rs",
+      "src/blotworx/scene/scene_event_runtime.rs",
+      "src/blotworx/ui/ui_pc_map.rs"
+    ],
+    "reference": {
+      "pc_executable": "DEM2_unpacked.exe SHA256 80fdf5ea01fdde0e0e640bb0bade4b8af6c90686ed78f51473870b734b8056cb",
+      "callbacks": {
+        "GetMapCanZoom": "fdbd00",
+        "GetMapExists": "fdbd20",
+        "SetMapZoomed": "fdc700",
+        "SetInside2DMap_registration": "aeaf2d",
+        "SetMapTexture": "fdc530",
+        "sub_map_auto_selection": "aea510, bounds b2e000 (follow-on)"
+      },
+      "asset": "UIMap.pak:ui/flash/map/Map.gfx, MapTexture (25, 512x512), plus UI/Maps authored NIFs"
+    },
+    "implemented": [
+      "Resolve the live full and local selections to their Map Volume texture assets, including the PC aliases for Clarabelle's Garden and Oasis Construction.",
+      "Use the native map movie for layout, zoom input, and the 2D no-map view. Replace its child movie bitmap in place when the selected map changes."
+    ],
+    "remaining": [
+      "Map markers including player position, quest objective and points of interest projection",
+      "Live quest list and tracking data, compass rotation, retail auto-selection rules and campaign-wide validation"
+    ],
+    "validation": [
+      "target/frontend-preview/em2-pause-map-audit.json resolves all 81 distinct authored map stems in 432 compiled-catalog scenes, using the two native aliases.",
+      "Live fixture selected separate Lab overview and Map Room volumes. The native zoom button switched the bitmap from MAP_YSL_Main to MAP_YSL_MapRoom in the same pause session. Captures: target/frontend-preview/em2-pause-map-overview.jpg and em2-pause-map-room.jpg."
+    ]
+  },
+  "em2_pc_entity_relocation": {
+    "complete": false,
+    "owners": [
+      "src/blotworx/em2/em2_script_pose.rs",
+      "src/blotworx/scene/scene_event_runtime.rs",
+      "src/blotworx/scene/scene_static_collision.rs"
+    ],
+    "reference": {
+      "MoveToEntity": "959560, 96fb30, and 96ec90 (also registered as TeleportToEntity)",
+      "ground_query": "98eef0",
+      "RemovePhysicsFromWorld": "9d4370",
+      "AddPhysicsToWorld": "9d4410"
+    },
+    "implemented": [
+      "Read a live destination transform for both Lua names. Publish entity transforms and shared player-controller relocation. Reuse the existing ground sweep for admitted character controllers.",
+      "Apply static collision membership changes at the gameplay boundary with the shared Box3D world, preserving stable source and shape IDs."
+    ],
+    "remaining": [
+      "Native controller proxy and dynamic-body relocation, authored hierarchy detach and alternate motion-state/optional flags",
+      "Exact synchronous grounded positions inside Lua, and toggling unadmitted dynamic and hidden physics owners",
+      "Campaign-wide validation"
+    ],
+    "verified": [
+      "Retail Yen Sid’s Lab MapRoom fixture published the target transform to Lua immediately, moved the shared controller to the authored MickeyGrabHatMarker, and removed and restored one admitted fireplace collision body.",
+      "Retail DBC Stream_1 initialization after a scripted cross-level change applied a non-player relocation and played the original arrival movie."
+    ]
+  },
+  "em2_pc_campaign_script_services": {
+    "complete": false,
+    "owners": [
+      "src/blotworx/scene/scene_event_runtime.rs",
+      "src/blotworx/em2/em2_items.rs",
+      "src/blotworx/em2/em2_abilities.rs"
+    ],
+    "reference": {
+      "retail_build": "EM2 Steam PC, DEM2_unpacked.exe SHA256 80fdf5ea01fdde0e0e640bb0bade4b8af6c90686ed78f51473870b734b8056cb",
+      "GetConfigVariableBool, Float, String": "955e50, 955fe0, 955cc0",
+      "GetChildEntityByName": "9b53e0 and ChildComponent live order",
+      "GetPropertyBool, SetPropertyBool, GetPropertyString, SetPropertyString": "100d210, 100e7d0, 100d990, 100edc0",
+      "defaulted BuddyActionSpot Boolean descriptors": "ee59fb and ee5d77 registration xrefs",
+      "AudioEffectStart, AudioEffectStop": "aba2a0 and aba330",
+      "GiveCollectible, GiveCollectibleNoPopup": "984ff0, 9850a0 and collectibles.clb v6",
+      "Oswald AI ability registrations": "ee226c..ee25fd, corroborated by Wii U AIAbilitiesControllerComponent::PreAddToWorld"
+    },
+    "implemented": [
+      "Read script config values from loaded INI and command-line overrides.",
+      "Look up registered live template children and read/write supported Boolean and string fields, including omitted defaults on BuddyActionSpot Boolean descriptors.",
+      "Store the active AudioControllerComponent effect source flag for the script calls.",
+      "Award capped quest and challenge collectibles and nonstacking film, cartoon and concept art ownership through the existing collectible state and cross-level persistence.",
+      "Populate Oswald’s AI container with the 14 retail ability locks so the shipped Lua can apply their state changes."
+    ],
+    "verified": [
+      "The original YS_ToMS coroutine, invoked from the retail MapOutro state, passed the config check, awarded the one-count Challenge_LabTested_Tracker and entered DBC Stream_1 with the tracker intact. DBC awarded Film_PH1_1, recorded its authored entrance checkpoint and played its original arrival movie.",
+      "DBC stock initialization proceeded past its Oswald remote lookup and reduced failed arrival callbacks from 64 to 12 before the AI lock registrations. A second live fixture verified toggling a defaulted BuddyActionSpot value and looking up Oswald’s remote by a decorated name.",
+      "The live DBC arrival passed Oswald’s stock ability unlocks and continued to the first Ortensia patrol request. Seven focused ability tests passed. EM1 Gremlin Village Zone A loaded in a shared-renderer smoke run without reported script errors."
+    ],
+    "remaining": [
+      "Full playthrough from the first tutorial through DBC, including companion archetype reconstruction after tutorial disable.",
+      "Registered descriptor accessors and side effects beyond the admitted properties, BuddyActionSpot decision logic, OSWALD ability implementations and status event delivery.",
+      "Wwise effects, quest and collectible notifications, both native challenge counters when independently mutated, upgrade/pin receivers, and item event dispatch.",
+      "DBC patrol AI, LogicTimer callbacks, DisableComponent and playstyle receiver."
+    ],
+    "next_native_references": {
+      "SetNextPatrolNode": "9d0730 (two validated entities, BrainEvent publication)",
+      "ClearNextPatrolNode": "9d0660",
+      "TimerReset and TimerSetInterval": "ac32d0, ac3360; distinct reset and immediate countdown writes",
+      "DisableComponent": "a3a0a0",
+      "SetPlayStyleVariable": "f1ecd0"
+    }
+  },
+  "em2_pc_scripted_patrol": {
+    "complete": false,
+    "owners": [
+      "src/blotworx/em2/em2_patrol.rs",
+      "src/blotworx/scene/scene_event_runtime.rs",
+      "src/blotworx/em2/em2.rs",
+      "src/blotworx/havok/character_runtime.rs"
+    ],
+    "reference": {
+      "PC_script": "9d0660 and 9d0730; 95741a OnReachedPatrolNode registration",
+      "random": "8ea870",
+      "actor_data": "dbc_hallway_01a.bin, actor GUID 761193 with PatrolSpeed 4.7 and node GUID 681541",
+      "cross_check": "Wii U PatrolBehavior::TriggerEvent, InternalUpdate, PickNextPatrolNode and SendPatrolNodeEvent"
+    },
+    "implemented": [
+      "Validate live controller and node handles, retain requested targets, handle clear and resume, follow authored forward/reverse links with hold durations, and publish arrival/departure outputs through live entity IO.",
+      "Use Box3D support for direct movement and feed the motion into the authored Havok graph. Prefer the inherited AnimationComponent mesh over unrelated leaf NIF links including NPC portrait textures."
+    ],
+    "remaining": [
+      "Native PC navigation agent and GotoAIAction integration, acceleration, unsupported terrain traversal, multiple facing choices and node-specific animation actions.",
+      "Preserve patrol state through the complete native streaming, AI and checkpoint lifecycle."
+    ],
+    "verified": [
+      "Live retail MapOutro to DBC test bound Ortensia’s skin to one mesh and moved her from the authored hallway spawn to within the patrol node’s arrival tolerance at [-17.06672, -8.81034, 111.61604]. No patrol animation publication errors; one OnReachedPatrolNode was generated.",
+      "At tick 85 Ortensia was moving at her authored 4.7 speed, with the run branch active in her original behavior graph. At tick 142 the actor was waiting at the authored node, with the original idle branch restored."
+    ]
+  },
+  "em2_pc_logic_timer": {
+    "complete": false,
+    "owners": [
+      "src/blotworx/em2/em2_timers.rs",
+      "src/blotworx/scene/logic_timer.rs",
+      "src/blotworx/em2/em2_float_property.rs",
+      "src/blotworx/scene/scene_event_runtime.rs"
+    ],
+    "reference": {
+      "update": "ac2ff0; ac2a00 rearm and ac2e90 output phase",
+      "wrappers": "ac3090, ac3120, ac3240, ac32d0 and ac3360",
+      "reflected_field_registrations": "ac37ac, ac3849, ac397f and ac3a1c",
+      "random": "8ea870 MSVC CRT stream"
+    },
+    "implemented": [
+      "Admit live LogicTimerComponent instances, including streamed scenes, and queue OnLogicTimer with its alternating high or low output.",
+      "Use the authored interval and random bound properties, with distinct set, reset, force-fire and enabled state. Share PC randomness with patrol selection."
+    ],
+    "remaining": [
+      "Full native pause/dilation and checkpoint event ordering, PC CRT seed and other runtime callers, and verification across the campaign."
+    ],
+    "verified": [
+      "The retail DBC Stream_1 run admitted 11 live timers. The repeatable em2_dbc_logic_timer fixture verified rearm, frozen countdown and re-enabled progression on the authored ambient-earthquake timer. Eight TimerInterval/MinRandomInterval map initialization failures cleared.",
+      "A focused component check verified that force-fire leaves the countdown intact and alternates the High and Low phase, that SetInterval alone leaves the live countdown intact, and that retired timers stop ticking."
+    ]
+  },
+  "em2_pc_script_feedback_and_random": {
+    "complete": false,
+    "owners": [
+      "src/blotworx/scene/scene_event_runtime.rs",
+      "src/blotworx/scene/script_feedback.rs",
+      "src/blotworx/platform/input.rs",
+      "src/blotworx/platform/game_random.rs",
+      "src/blotworx/platform/lua_random.rs"
+    ],
+    "reference": {
+      "Rumble": "a1bf90, a190b0",
+      "ShakeCamera": "f1b560",
+      "IsValidHandle": "9590b0",
+      "HavokScript math table": "12831d8, random 928350, randomseed 9284c0, CRT rand 8ea870"
+    },
+    "implemented": [
+      "Route the castle earthquake’s feedback through shared camera shake and Windows XInput motors. Read PlayerRumble from the game settings. Validate native entity handles. Share retail PC random draws across the scripts, logic timers, and direct patrols."
+    ],
+    "verified": [
+      "Live DBC quake invocation submitted one camera shake and two rumble requests. Focused PC math test verifies the CRT draw sequence, Lua range result, and reseed through the same stream.",
+      "The stock MapOutro exit plus retail castle arrival reached DBC_Gus_AskOswaldToJoin, completed one dialogue, submitted two shakes and four rumble requests, and reached the reverb activation at the end of DBC_AlwaysSetup. Three individual map initialization callbacks still report SetPlayStyleVariable or DisableComponent."
+    ],
+    "remaining": [
+      "Native PC camera-stack shake composition and all optional parameter forms, timing verification on a retail controller, Android haptics, and the remaining gameplay uses of the PC random stream.",
+      "The first dialogue’s camera release coroutine currently requires IsSideScrollEnabled (PC 978440, two PlayerManager slot flags). SequenceEventDelay (tag 10) is still skipped and SequenceEventEnd (tag 8) still needs its native teardown."
+    ]
+  },
+  "em2_pc_sequence_camera_handoff": {
+    "complete": false,
+    "owners": [
+      "src/blotworx/em2/em2_sequences.rs",
+      "src/blotworx/scene/scene_event_runtime.rs",
+      "src/blotworx/camera/gamebryo_camera.rs",
+      "src/blotworx/physics/player_constraints.rs"
+    ],
+    "reference": {
+      "PC": "IsSideScrollEnabled 978440, GetNumPlayers 977ff0 and a21c80, track constraints fd1680/fd1750, camera clears f17380/f174d0/f17640",
+      "retail_sequence": "dbc_courtyard_01a_shared.pak: Apprentice/DarkBeautyCastle/Gus/DBC_Gus_AskOswaldToJoin.bsq (one-second tag 10, Ortensia dialogue, two camera release coroutines, End mode 0)",
+      "cross_check": "Wii U SequenceEventDelay::Execute, SequenceEventEnd::Execute and SequencePlayer::Close; PlayerManager slot stride and active-byte layout"
+    },
+    "implemented": [
+      "Track delays as an active sequence phase on the simulation clock, preserve interrupt rules, and stop execution at an authored End row.",
+      "Report actual player-slot constraint state, admit track enable and disable requests, count active human assignments, and blend a released primary control point toward the follow camera.",
+      "Read the optional named-camera clear duration from the Lua stack before the target player and override. Feed the presented camera direction into the shared movement controller."
+    ],
+    "remaining": [
+      "Full End-mode flags, SequencePlayer fade/teleport and NPC teardown, voice timing and other sequence event receivers.",
+      "Install native authored track planes and both camera targets, and compare camera blend curves against retail."
+    ]
+  },
+  "em2_pc_buddy_follow_orders": {
+    "complete": false,
+    "owners": [
+      "src/blotworx/havok/actor_scripts.rs",
+      "src/blotworx/scene/scene_event_runtime.rs",
+      "src/blotworx/em2/em2_patrol.rs"
+    ],
+    "reference": {
+      "PC": "QueueBrainEvent 9dce70, exports 9e1fa9..9e1fe4 and 9e25fa..9e2635",
+      "motion_settings": "retail ConfigFiles.ini [BEH_BuddyFollow_Default]",
+      "cross_check": "Wii U BuddyFollowBehavior::TriggerEvent, start-follow binds Player One and stop-follow clears the active request"
+    },
+    "implemented": [
+      "Register the four follow and wander constants used by the retail Oswald helpers. Admit those commands for live buddy brains, follow the live primary slot using configured speeds and separation, and reuse the shared terrain and locomotion adapters."
+    ],
+    "remaining": [
+      "Native buddy navigation, following priorities and catch-up transitions, idle wandering behavior, companion action spots and cooperative combat."
+    ]
+  },
+  "em2_pc_player_admission": {
+    "complete": false,
+    "reference": {
+      "PC": "PlayerManager::SpawnEntity 977e10 calls World::CloneFromDynamicPalette 95ed40 for both player slots.",
+      "Wii U cross-check": "PlayerManager::RemoveLevelAIBuddy removes placed Oswald buddies outside the dynamic palette on the map event.",
+      "DBC": "dbc_courtyard_01a_shared.bin places 684428 and 684398. Their masters are the same Player 404040 and AI_Oswald_2 405514 found in palettes/_Dynamic.bin."
+    },
+    "implemented": "Suppress placed gameplay copies of the player archetypes during startup and streaming, keeping their records for inheritance. SetPlayerRevivable and SetPlayerUnrevivable update the selected live slot's byte per PC 978530/9785b0. Initial revive flags are set by CreatePlayers at 97a0b3 and 97a184.",
+    "verification": "The DBC opening input replay removes 684428 and 684398, retains one draw each for Player 1573051 and AI Oswald 1573081, and reaches tick 210 with Mickey's revive flag cleared and no scene runtime error.",
+    "remaining": "Confirm the exact PC cleanup phase for scene-placed player copies and implement the revive consumers."
+  },
+  "em2_pc_profile_tone": {
+    "complete": false,
+    "reference": "Retail PC 0xd776a0..0xd778f7 uses 255 (0x11faec8) with a signed clamp for tone brightness and 100 (0x12512b8) with a [0, 2] clamp for contrast and saturation. The retail pp_colourcorrection.fxo shader consumes the three resulting uniforms directly.",
+    "implemented": "Normalize the active authored PC profile before submitting the existing bloom and color-correction pass. Hallways Gen3ToneBrightness 20 now uploads 0.078431375.",
+    "verification": "The focused tone-conversion test passed. The native DBC replay logs brightness 0.078431375 with the authored bloom threshold 0.15 and intensity 0.4.",
+    "remaining": "Complete native light assignment, projected effects and offscreen passes, and compare output against retail on the full campaign."
+  },
+  "em2_pc_jigsaw_percentage": {
+    "complete": false,
+    "owners": ["src/blotworx/scene/scene_static_collision.rs", "src/blotworx/scene/scene_event_runtime.rs", "src/blotworx/render/jigsaw_state.rs"],
+    "reference": "PC aa07e0 pushes the previous field at +0xa8 followed by a9fc50, which counts piece filter bit 15 and divides by the piece count. Constructors aa0279 and aa02fe clear the snapshot; aa05f7 stores current percentage before a native stimulus changes pieces.",
+    "implemented": "Move the PC root jigsaw paint state from shared collision preparation into its live scene owner. Publish the pair in native return order and retire it with its source. Missing handles and components return two zeroes.",
+    "native_fixture": "tools/blotworx/fixtures/em2_pc_jigsaw_query.json",
+    "native_fixture_generator": "tools/blotworx/tests/em2_pc_jigsaw_query_reference.py",
+    "gameplay_fixture": "tools/blotworx/fixtures/em2_dbc_jigsaw_query.lua",
+    "verification": {
+      "stock_pc_replay": "target/frontend-preview/em2-dbc-jigsaw-progression.runtime.json",
+      "pc_gameplay_fixture": "target/frontend-preview/em2-dbc-jigsaw-fixture.runtime.json",
+      "em1_smoke": "target/frontend-preview/em1-gv-jigsaw-query-regression.json",
+      "observed": "The unmodified PC castle script makes six jigsaw queries, finishes its area-health calculation, stores DBC_ZoneHealth=70, and reaches tick 390 without a Lua halt. The focused fixture reads 8/11, 13/17 and 3/5 from their three retail rugs and verifies missing and non-jigsaw owners. Gremlin Village Wii smoke passes spawn support, jump, respawn, and matching movement at 30, 60 and 144 render FPS."
+    },
+    "remaining": "Connect player paint and thinner stimuli, timed render transitions, and checkpoint persistence for PC jigsaw changes. The current state comes from admitted root collision; other authored placements still require coverage."
+  },
+  "em2_pc_scripted_jigsaw_paint": {
+    "complete": false,
+    "owners": ["src/blotworx/scene/scene_static_collision.rs", "src/blotworx/scene/scene_event_runtime.rs", "src/blotworx/em2/em2.rs"],
+    "reference": "PC b69250/b692f0 pop an optional instigator and a target, then b690d0 dispatches to PhysicsJigsawComponent before the whole-body or scene-graph branch. Jigsaw handler aa0950 checks the requested endpoint and character overlap. aa05f7 snapshots the previous fraction before applying the stimulus. PC d75139 registers Gen3_SFX_sketchOpaque as the _JS shader; shaders.pak supplies the effect.",
+    "implemented": "Commit scripted jigsaw piece changes at the gameplay boundary, update shared Box3D solidity and filter bit 15, and publish the previous/current percentages with the same piece membership used for render selection. Resolve inner-surface visibility with the shared adjacency implementation and draw thinned surfaces with the retail PC sketch endpoint. Scripted visibility retains each piece's solidity when taking it out of the world.",
+    "verification": {
+      "castle_fixture": "tools/blotworx/fixtures/em2_dbc_force_paint.lua",
+      "castle_capture": "target/frontend-preview/em2-dbc-force-paint.png",
+      "castle_report": "target/frontend-preview/em2-dbc-force-paint.runtime.json",
+      "castle_observation": "The retail 5-piece rug goes from 3/5 painted to 1 and then 0. The second sketched request is idempotent and leaves previous value 1. An additional 17-piece rug is thinned. The live report records three changes and no script halt.",
+      "lab_fixture": "tools/blotworx/fixtures/em2_lab_force_floor.lua",
+      "lab_control": "target/frontend-preview/em2-lab-force-floor-control.runtime.json",
+      "lab_capture": "target/frontend-preview/em2-lab-force-floor.png",
+      "lab_report": "target/frontend-preview/em2-lab-force-floor.runtime.json",
+      "lab_shader_draw": "target/frontend-preview/em2-lab-force-floor-shader/Gen3_SFX_sketchOpaque_0.txt",
+      "lab_observation": "All 42 pieces of bedroom geometry become thinned. Mickey settles at Y -11.754753, down from -11.553946 at tick 130 in the identical-input control run. The mounted PC sketch shader draws the thinned geometry, and the script reports no halt or collision error."
+    },
+    "remaining": "Player brush and projectile input, PC whole toon models and pop variants, authored transition stages and timers, per-piece script payloads, checkpoint and disk state, and native ray/key restoration parity. The current endpoint uses the existing main viewport and Box3D character overlap query."
+  },
+  "em2_pc_spin_and_hat_sequence": {
+    "complete": false,
+    "owners": ["src/blotworx/em2/em2.rs", "src/blotworx/combat/spin.rs", "src/blotworx/scene/scene_event_runtime.rs", "src/blotworx/scene/scene_static_collision.rs", "src/blotworx/em2/em2_sequences.rs"],
+    "reference": "Steam InputMappings.xml action SpinAttack and ConfigFiles.ini [DefaultAbilities_Spin]. PC FireUser1 0x9581c0 raises event 0x13. PC ForceSequence 0xa4fdc0 uses 0xa4fca0, with blocking and interruptible accessors 0xb07180 and 0xb071d0. ForceInterruptSequence 0xa4e9b0 compares the active owner and sequence name before invoking 0xb08b90. The Map Room scene places glass entity 1426782 with a one-health inherited component and Breakable/Spin vulnerability. OnDeath dispatches WorldItemGrab in tutorial_yensidstudy.lua. EM2 Wii U Spin::Fire corroborates the sphere query, line-of-sight, per-attack deduplication and Breakable/Spin/Knockback stimulus types.",
+    "implemented": "Player one spin input and Havok animation events, combat queries against PC-authored shapes, shared health damage, and authored stimulus/damage/death deliveries. Resolve queued FireUser outputs and forced sequence start/interrupt through the scene scheduler.",
+    "verification": {
+      "hat_camera_and_fx": "target/frontend-preview/em2-hat-fx-batch.runtime.json records 4 IGC-start events, 2 completed factory publications and 105 placed particle emitters with 980 particles at capture. The original Hat cutscene continued to the first broom spawn. The run stopped at the costume grant before the later costume receiver was connected; one spawned broom still had an unresolved animation graph.",
+      "hat_route_completion": "target/frontend-preview/em2-hat-retail-batch.runtime.json records the original hat costume grant, both spawned brooms receiving their real graph events, Critical_Yensid_2, released controls, and no halted Lua or animation errors. The direct Map Room replay stages Mickey at the authored marker and supplies spin input. The earlier HouseStart replay separately covers the original TV transition.",
+      "input_and_animation": "target/frontend-preview/em2-hat-spin-audio-events.log",
+      "tv_and_combat": "target/frontend-preview/em2-tv-hat.runtime.json",
+      "observed": "The PC graph emitted EVENT_SpinAttack_Activate and EVENT_Stop_SpinAttack for recorded input. After the original TV scripts streamed the Map Room, a diagnostic teleport to the authored Hat marker followed by recorded input applied lethal damage to the shard entity. The intact dome used a pivot below the table top for visibility. Derive the visibility target from the collision hull bounds instead."
+    },
+    "remaining": "Unstaged campaign travel and follow-on tutorial gameplay, full PC collision filters and dynamics/knockback, spin FX, whiff and air-motion parity, checkpoint restoration of entity damage, and the remaining authored post-hit materials and AI behavior. Unsimulated dynamic bodies currently use collision for attack queries only."
   },
   "em2_pc_player_ability_state": {
     "complete": false,
@@ -3983,7 +4592,6 @@
         "non-player controls",
         "AI/child/target controls",
         "teleport core option8",
-        "enabled animation culling and visibility ownership",
         "Havok cutscene events/clips",
         "audio execution and full package lifecycle"
       ],

@@ -21,6 +21,7 @@ use crate::scene_file;
 /// # Example
 ///
 /// ```rust
+/// use epic_mickey_lib_rs::packfile::EndianDependentString;
 /// let string = EndianDependentString::new(" KAP".to_string());
 /// ```
 #[derive(Debug, Clone)]
@@ -52,6 +53,9 @@ impl EndianDependentString {
     /// # Example
     ///
     /// ```
+    /// use epic_mickey_lib_rs::file_manipulator::{EndianType, FileManipulator, WriteMode};
+    /// use epic_mickey_lib_rs::packfile::EndianDependentString;
+    /// let mut fm = FileManipulator::new(b" KAP".to_vec(), EndianType::BIG, WriteMode::OVERWRITE);
     /// let mut string = EndianDependentString::new("".to_string());
     /// string.unpack(&mut fm);
     /// assert_eq!(string.text, " KAP");
@@ -218,6 +222,7 @@ impl VirtualFile {
     /// # Example
     ///
     /// ```
+    /// use epic_mickey_lib_rs::packfile::{EndianDependentString, VirtualFile};
     /// let virtual_file = VirtualFile::new(EndianDependentString::new("".to_string()), false, 0, "Environments/_Test/Scene.bin".to_string(), vec![]);
     ///
     /// assert_eq!(virtual_file.get_split_path(), vec!["Environments/_Test".to_string(), "Scene.bin".to_string()]);

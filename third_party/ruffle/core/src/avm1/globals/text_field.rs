@@ -3,7 +3,7 @@ use crate::avm1::error::Error;
 use crate::avm1::globals::bitmap_filter;
 use crate::avm1::object::NativeObject;
 use crate::avm1::property_decl::{DeclContext, PropertyOrder, StaticDeclarations, SystemClass};
-use crate::avm1::{ArrayBuilder, Object, Value, globals};
+use crate::avm1::{ArrayBuilder, Attribute, Object, Value, globals};
 use crate::display_object::{
     AutoSizeMode, EditText, TDisplayObject, TInteractiveObject, TextSelection,
 };
@@ -70,6 +70,7 @@ const PROTO_DECLS: StaticDeclarations = declare_static_properties! {
     "scroll" => property(tf_getter!(scroll), tf_setter!(set_scroll));
     "maxscroll" => property(tf_getter!(maxscroll));
     "numLines" => property(tf_getter!(num_lines));
+    "getLineMetrics" => method(tf_method!(get_line_metrics); DONT_ENUM | DONT_DELETE);
     "__bwxLimitDialogueLines" => method(tf_method!(limit_dialogue_lines); DONT_ENUM | DONT_DELETE);
     "borderColor" => property(tf_getter!(border_color), tf_setter!(set_border_color));
     "backgroundColor" => property(tf_getter!(background_color), tf_setter!(set_background_color));
@@ -310,7 +311,11 @@ pub fn set_text<'gc>(
     activation: &mut Activation<'_, 'gc>,
     value: Value<'gc>,
 ) -> Result<(), Error<'gc>> {
-    this.set_text(&value.coerce_to_string(activation)?, activation.context);
+    let text = value.coerce_to_string(activation)?;
+    let translation = activation.context.external_interface.translate_text(&text).map(|value| {
+        AvmString::new_utf8(activation.gc(), &value)
+    });
+    this.set_text(&translation.unwrap_or(text), activation.context);
     this.propagate_text_binding(activation);
 
     Ok(())
@@ -376,7 +381,12 @@ pub fn set_html_text<'gc>(
     value: Value<'gc>,
 ) -> Result<(), Error<'gc>> {
     let text = value.coerce_to_string(activation)?;
-    this.set_html_text(&text, activation.context);
+    if let Some(translation) = activation.context.external_interface.translate_text(&text) {
+        // A bare dictionary key is plain text. Authored markup is passed through.
+        this.set_text(&AvmString::new_utf8(activation.gc(), &translation), activation.context);
+    } else {
+        this.set_html_text(&text, activation.context);
+    }
     // Changing the htmlText does NOT update variable bindings (does not call EditText::propagate_text_binding).
     Ok(())
 }
@@ -706,6 +716,31 @@ fn num_lines<'gc>(
     _activation: &mut Activation<'_, 'gc>,
 ) -> Result<Value<'gc>, Error<'gc>> {
     Ok(Value::from_usize_lossy(this.layout_lines()))
+}
+
+// Scaleform exposes line metrics to AVM1. The EM2 HUD uses the height to
+// position the speaker label above wrapped subtitles.
+fn get_line_metrics<'gc>(
+    this: EditText<'gc>,
+    activation: &mut Activation<'_, 'gc>,
+    args: &[Value<'gc>],
+) -> Result<Value<'gc>, Error<'gc>> {
+    let index = args.first().unwrap_or(&Value::Undefined).coerce_to_i32(activation)?;
+    let Some(metrics) = usize::try_from(index).ok().and_then(|line| this.line_metrics(line)) else {
+        return Ok(Value::Undefined);
+    };
+    let result = Object::new_without_proto(activation.gc());
+    for (key, metric) in [
+        (istr!("x"), metrics.x),
+        (istr!("width"), metrics.width),
+        (istr!("height"), metrics.height),
+        (istr!("ascent"), metrics.ascent),
+        (istr!("descent"), metrics.descent),
+        (AvmString::new_utf8(activation.gc(), "leading"), metrics.leading),
+    ] {
+        result.define_value(activation.gc(), key, metric.to_pixels().into(), Attribute::empty());
+    }
+    Ok(result.into())
 }
 
 fn limit_dialogue_lines<'gc>(

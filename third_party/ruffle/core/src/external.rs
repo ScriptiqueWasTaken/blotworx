@@ -355,6 +355,11 @@ impl FsCommandProvider for NullFsCommandProvider {
 pub trait ExternalInterfaceProvider {
     fn call_method(&self, context: &mut UpdateContext<'_>, name: &str, args: &[Value]) -> Value;
 
+    /// Scaleform hosts may resolve localization keys assigned to text fields.
+    fn translate_text(&self, _text: &ruffle_wstr::WStr) -> Option<String> {
+        None
+    }
+
     /// Blotworx: synchronous native FSCommand interception. Returning None
     /// retains the existing FsCommandProvider behavior. No player mutex is
     /// reacquired and the original AVM1 action/dispatch phase is preserved.
@@ -408,6 +413,10 @@ impl<'gc> ExternalInterface<'gc> {
 
     pub fn get_callback(&self, name: &str) -> Option<Callback<'gc>> {
         self.callbacks.get(name).cloned()
+    }
+
+    pub fn translate_text(&self, text: &ruffle_wstr::WStr) -> Option<String> {
+        self.provider.as_ref()?.translate_text(text)
     }
 
     pub fn call_method(context: &mut UpdateContext<'gc>, name: &str, args: &[Value]) -> Value {

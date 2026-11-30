@@ -1,12 +1,17 @@
 //! Blotworx runtime and its shared asset support.
+#![allow(dead_code, unused_imports, unused_variables, unused_assignments)]
 #[cfg(target_os = "android")]
 mod android_app;
-#[cfg(not(any(target_os = "android", target_os = "horizon")))]
+#[cfg(target_os = "emscripten")]
+pub(crate) mod web_app;
+#[cfg(not(any(target_os = "android", target_os = "horizon", target_os = "emscripten")))]
 use rfd as file_dialog;
 #[cfg(target_os = "android")]
 use android_app as file_dialog;
 #[cfg(target_os = "horizon")]
 use crate::blotworx::horizon_3ds as file_dialog;
+#[cfg(target_os = "emscripten")]
+use web_app as file_dialog;
 mod ai_nav;
 mod asset_graph;
 pub mod blotworx;
@@ -38,7 +43,7 @@ mod nif_vertex_attributes;
 mod nif_shader_attributes;
 mod nif_shader_time;
 
-#[cfg(target_os = "horizon")]
+#[cfg(any(target_os = "horizon", target_os = "emscripten"))]
 struct HorizonSha256 {
     h: [u32; 8],
     buf: [u8; 64],
@@ -46,7 +51,7 @@ struct HorizonSha256 {
     total_len: u64,
 }
 
-#[cfg(target_os = "horizon")]
+#[cfg(any(target_os = "horizon", target_os = "emscripten"))]
 impl HorizonSha256 {
     fn new() -> Self {
         Self {
@@ -143,14 +148,14 @@ impl HorizonSha256 {
 }
 
 pub(crate) fn sha256(data: &[u8]) -> [u8; 32] {
-    #[cfg(not(target_os = "horizon"))]
+    #[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
     {
         let digest = ring::digest::digest(&ring::digest::SHA256, data);
         let mut out = [0u8; 32];
         out.copy_from_slice(digest.as_ref());
         out
     }
-    #[cfg(target_os = "horizon")]
+    #[cfg(any(target_os = "horizon", target_os = "emscripten"))]
     {
         let mut h = HorizonSha256::new();
         h.update(data);
@@ -162,7 +167,7 @@ pub(crate) fn sha256_file(path: &std::path::Path) -> std::io::Result<[u8; 32]> {
     use std::io::Read;
     let mut file = std::fs::File::open(path)?;
     let mut buf = [0u8; 16 * 1024];
-    #[cfg(not(target_os = "horizon"))]
+    #[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
     {
         let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
         loop {
@@ -177,7 +182,7 @@ pub(crate) fn sha256_file(path: &std::path::Path) -> std::io::Result<[u8; 32]> {
         out.copy_from_slice(digest.as_ref());
         Ok(out)
     }
-    #[cfg(target_os = "horizon")]
+    #[cfg(any(target_os = "horizon", target_os = "emscripten"))]
     {
         let mut h = HorizonSha256::new();
         loop {

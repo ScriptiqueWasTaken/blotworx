@@ -81,6 +81,12 @@ impl DiscordBridge {
         let c_user = connected_user.clone();
         let initial_id = app_id.clone();
 
+        #[cfg(target_os = "emscripten")]
+        let worker = {
+            let _ = (initial_id, cmd_rx, ev_tx, c_flag, c_user);
+            None
+        };
+        #[cfg(not(target_os = "emscripten"))]
         let worker = thread::Builder::new()
             .name("blotworx-discord-ipc".into())
             .spawn(move || ipc_worker(initial_id, cmd_rx, ev_tx, c_flag, c_user))

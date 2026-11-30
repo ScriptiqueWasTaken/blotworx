@@ -1,6 +1,7 @@
 fn main() {
     let mut build = cc::Build::new();
     build.cpp(true);
+    build.define("ES_STATIC", None);
 
     if build.get_compiler().is_like_msvc() {
         build.flag("/std:c++20");
@@ -15,6 +16,10 @@ fn main() {
         build.flag_if_supported("-fsigned-char");
         println!("cargo:rerun-if-changed=../../third_party/sse2neon");
     } else if target_arch == "arm" {
+        build.flag_if_supported("-fsigned-char");
+    } else if target_arch == "wasm32" {
+        build.flag("-msimd128");
+        build.flag("-msse4.1");
         build.flag_if_supported("-fsigned-char");
     }
     build.include("cpp");
@@ -56,7 +61,9 @@ fn main() {
 
     build.compile("havok_decompressor_cpp");
 
+    println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=cpp");
     println!("cargo:rerun-if-changed=../../third_party/havoklib");
     println!("cargo:rerun-if-changed=../../third_party/spike");
+    println!("cargo:rerun-if-changed=../../third_party/spike/include/spike/util/detail/sc_architecture.hpp");
 }

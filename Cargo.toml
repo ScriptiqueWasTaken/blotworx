@@ -1,14 +1,14 @@
 [package]
 name = "blotworx"
 default-run = "blotworx"
-version = "0.1.0-demo.12"
+version = "0.5.0"
 edition = "2021"
 description = "Standalone Rust game asset runtime"
 license = "GPL-3.0-only"
 repository = "https://github.com/Bloticle/blotworx"
 
 [lib]
-crate-type = ["rlib", "cdylib"]
+crate-type = ["rlib"]
 
 [features]
 # Gameplay HUD movies are loaded from the local game installation.
@@ -33,9 +33,6 @@ swf = { git = "https://github.com/ruffle-rs/ruffle", rev = "45366370ed7d1a59c89a
 url = { version = "2", optional = true }
 async-channel = { version = "2", optional = true }
 encoding_rs = { version = "0.8", optional = true }
-ruffle_render_wgpu = { git = "https://github.com/ruffle-rs/ruffle", rev = "45366370ed7d1a59c89aa3cf7b765c7a274407cd", optional = true }
-wgpu = { version = "30.0.1", optional = true }
-pollster = { version = "0.4", optional = true }
 epic-mickey-lib-rs = { path = "crates/asset-formats" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -52,13 +49,18 @@ image = { version = "0.25", default-features = false, features = ["dds", "png", 
 wiiu_swizzle = { version = "0.3", features = ["std"] }
 
 [target.'cfg(not(target_os = "horizon"))'.dependencies]
-eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts"] }
 egui = "0.36"
-egui_extras = { version = "0.36", features = ["all_loaders"] }
 egui_glow = "0.36"
+mlua = { version = "0.11", features = ["lua51", "vendored", "send"] }
+
+[target.'cfg(not(any(target_os = "horizon", target_os = "emscripten")))'.dependencies]
+ruffle_render_wgpu = { git = "https://github.com/ruffle-rs/ruffle", rev = "45366370ed7d1a59c89aa3cf7b765c7a274407cd", optional = true }
+wgpu = { version = "30.0.1", optional = true }
+pollster = { version = "0.4", optional = true }
+eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts"] }
+egui_extras = { version = "0.36", features = ["all_loaders"] }
 ring = "0.17"
 ureq = "3.4"
-mlua = { version = "0.11", features = ["lua51", "vendored", "send"] }
 env_logger = "0.11"
 open = "5"
 dirs = "5"
@@ -68,7 +70,7 @@ tempfile = "3"
 [target.'cfg(target_os = "horizon")'.dependencies]
 mlua = { version = "0.11", features = ["lua51", "send"] }
 
-[target.'cfg(not(any(target_os = "android", target_os = "horizon")))'.dependencies]
+[target.'cfg(not(any(target_os = "android", target_os = "horizon", target_os = "emscripten")))'.dependencies]
 rfd = "0.15"
 
 [patch.crates-io]
@@ -84,10 +86,17 @@ windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader", "W
 
 [profile.release]
 opt-level = 3
-# ThinLTO preserves cross-crate optimization without the large linker working
-# set of full LTO for this app and its substantial native/parser dependencies.
+# ThinLTO with 16 parallel codegen units maximizes multi-core LLVM throughput
+# while preserving cross-crate optimization, and strips symbols for lean binaries.
 lto = "thin"
-codegen-units = 8
+codegen-units = 16
+strip = "symbols"
+
+[profile.release-fast]
+inherits = "release"
+opt-level = 2
+lto = "off"
+codegen-units = 32
 
 [profile.dev.package.miniz_oxide]
 opt-level = 3
@@ -111,14 +120,8 @@ debug = 0
 [profile.dev.package.blotworx]
 opt-level = 1
 debug = 0
-# More, smaller LLVM modules lowered measured rustc peak RSS for this crate
-# (about 3.4 GiB at 16 units versus about 3.8 GiB at 8 in a full engine build).
-codegen-units = 16
-# The engine/editor is a very large crate. Incremental dep-graph state raised
-# rustc's measured peak private memory by about 350 MiB in a clean check while
-# saving only ~4 seconds (67s incremental vs 71s without it) on this workspace.
-# Keep dev builds memory-bounded; dependencies retain Cargo's normal reuse.
-incremental = false
+codegen-units = 32
+incremental = true
 
 [profile.dev.package."*"]
 opt-level = 2
@@ -132,5 +135,5 @@ opt-level = 2
 [profile.test.package.blotworx]
 opt-level = 0
 debug = 0
-codegen-units = 16
+codegen-units = 4
 incremental = false

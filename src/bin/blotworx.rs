@@ -13,7 +13,7 @@ fn main() -> anyhow::Result<()> {
     #[cfg(windows)]
     if std::env::var_os(startup_log::GAME_PROCESS_ENV).is_none()
         && !first_arg.as_deref().is_some_and(|arg| {
-            matches!(arg.to_str(), Some("diagnose" | "--apply-update" | "-h" | "--help"))
+            matches!(arg.to_str(), Some("diagnose" | "export-3ds" | "export-gmod" | "--apply-update" | "-h" | "--help"))
         })
     {
         return startup_log::supervise();
@@ -61,7 +61,7 @@ fn main() -> anyhow::Result<()> {
     if validation.as_deref() == Some("--validate-dbc-courtyard-armor") {
         return blotworx::blotworx::validate_dbc_courtyard_armor();
     }
-    #[cfg(not(target_os = "horizon"))]
+    #[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
     if first_arg.as_deref() == Some(std::ffi::OsStr::new("diagnose")) || startup_log::install().is_none() {
         let _ = env_logger::try_init();
     }
@@ -109,7 +109,7 @@ fn main() -> anyhow::Result<()> {
     if validation.as_deref() == Some("--validate-live-inventory") {
         return blotworx::blotworx::validate_live_inventory();
     }
-    #[cfg(all(debug_assertions, not(target_os = "horizon")))]
+    #[cfg(all(debug_assertions, not(any(target_os = "horizon", target_os = "emscripten"))))]
     if validation.as_deref() == Some("--validate-material-gpu") {
         struct Validation;
         impl eframe::App for Validation {
@@ -135,8 +135,8 @@ fn main() -> anyhow::Result<()> {
         .map_err(|error| anyhow::anyhow!(error.to_string()));
     }
     #[cfg(debug_assertions)]
-    if validation.as_deref() == Some("--validate-demo-progression") {
-        return blotworx::blotworx::validate_demo_progression();
+    if validation.as_deref() == Some("--validate-progression") {
+        return blotworx::blotworx::validate_progression();
     }
     #[cfg(debug_assertions)]
     if validation.as_deref() == Some("--validate-brush-puzzle") {return blotworx::blotworx::validate_brush_puzzle();}

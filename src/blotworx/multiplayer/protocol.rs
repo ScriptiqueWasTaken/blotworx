@@ -15,9 +15,13 @@ pub const FLAG_SPRAY_PAINT: u8 = 1 << 3;
 pub const FLAG_SPRAY_THINNER: u8 = 1 << 4;
 pub const FLAG_SPEAKING: u8 = 1 << 5;
 
-/// Client-to-host co-op world action kinds.
+/// Client-to-host co-op & game-mode world action kinds.
 pub const ACTION_PAINT_PIECE: u8 = 1;
 pub const ACTION_LEVEL_READY: u8 = 2;
+pub const ACTION_SPIN_ATTACK: u8 = 3;
+pub const ACTION_PROP_HIT: u8 = 4;
+pub const ACTION_PROP_TAUNT: u8 = 5;
+pub const ACTION_PROP_MORPH: u8 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PantsColor {
@@ -197,6 +201,20 @@ pub enum Packet {
         level: String,
         clean: bool,
     },
+    /// Host -> Clients: authoritative lobby settings (GameMode, PropHunt/Sandbox config, custom chars).
+    LobbyConfig {
+        settings: Vec<u8>,
+    },
+    /// Any player -> All: selected Cross-Game Custom Character id (empty = default Mickey).
+    CharacterSync {
+        player_id: u8,
+        character_id: String,
+    },
+    /// Host -> Clients: game-mode runtime sync payload (Prop Hunt disguises/round or Sandbox objects).
+    ModeSync {
+        mode: u8,
+        payload: Vec<u8>,
+    },
 }
 
 const TAG_JOIN_REQ: u8 = 1;
@@ -214,6 +232,9 @@ const TAG_COLOR_CHANGE: u8 = 12;
 const TAG_WORLD_SYNC: u8 = 13;
 const TAG_WORLD_ACTION: u8 = 14;
 const TAG_LEVEL_TRANSITION_REQ: u8 = 15;
+const TAG_LOBBY_CONFIG: u8 = 16;
+const TAG_CHARACTER_SYNC: u8 = 17;
+const TAG_MODE_SYNC: u8 = 18;
 
 fn put_u8(out: &mut Vec<u8>, v: u8) {
     out.push(v);
@@ -454,6 +475,27 @@ impl Packet {
                 put_str(&mut out, level);
                 put_u8(&mut out, u8::from(*clean));
             }
+            Packet::LobbyConfig { settings } => {
+                put_u8(&mut out, TAG_LOBBY_CONFIG);
+                let len = settings.len().min(60_000);
+                put_u16(&mut out, len as u16);
+                out.extend_from_slice(&settings[..len]);
+            }
+            Packet::CharacterSync {
+                player_id,
+                character_id,
+            } => {
+                put_u8(&mut out, TAG_CHARACTER_SYNC);
+                put_u8(&mut out, *player_id);
+                put_str(&mut out, character_id);
+            }
+            Packet::ModeSync { mode, payload } => {
+                put_u8(&mut out, TAG_MODE_SYNC);
+                put_u8(&mut out, *mode);
+                let len = payload.len().min(60_000);
+                put_u16(&mut out, len as u16);
+                out.extend_from_slice(&payload[..len]);
+            }
         }
         out
     }
@@ -570,6 +612,21 @@ impl Packet {
                 level: r.str()?,
                 clean: r.u8()? != 0,
             }),
+            TAG_LOBBY_CONFIG => {
+                let len = r.u16()? as usize;
+                let settings = r.take(len)?.to_vec();
+                Some(Packet::LobbyConfig { settings })
+            }
+            TAG_CHARACTER_SYNC => Some(Packet::CharacterSync {
+                player_id: r.u8()?,
+                character_id: r.str()?,
+            }),
+            TAG_MODE_SYNC => {
+                let mode = r.u8()?;
+                let len = r.u16()? as usize;
+                let payload = r.take(len)?.to_vec();
+                Some(Packet::ModeSync { mode, payload })
+            }
             _ => None,
         }
     }

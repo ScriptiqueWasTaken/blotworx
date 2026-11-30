@@ -118,6 +118,7 @@ static void character_solver_mass(b3ShapeId a,b3ShapeId b,const b3Manifold* mani
  uintptr_t other=(uintptr_t)b3Shape_GetUserData(first?b:a);
  if(!other || other>(uintptr_t)c->mesh_count){c->mass_failed=1;return;}
  b3ContactMass* selected=first?mass_a:mass_b;
+ b3ContactMass* other_mass=first?mass_b:mass_a;
  const float* inertia=&selected->inverseInertia.cx.x;
  for(int i=0;i<9;i++)if(inertia[i]!=0){c->mass_failed=1;return;}
  // Havok normals point B->A; Box3D normals point A->B. Accumulate
@@ -129,7 +130,10 @@ static void character_solver_mass(b3ShapeId a,b3ShapeId b,const b3Manifold* mani
  float factor=1;
  int result=c->mass_policy(first,(int)other-1,normal,selected->inverseMass,&factor,c->mass_context);
  if(result<0 || !b3IsValidFloat(factor) || factor<0){c->mass_failed=1;return;}
- if(result>0) {
+ if(result==2) {
+  other_mass->inverseMass=0.0f;
+  memset(&other_mass->inverseInertia,0,sizeof(other_mass->inverseInertia));
+ } else if(result>0) {
   float effective=selected->inverseMass*factor;
   if(!b3IsValidFloat(effective)){c->mass_failed=1;return;}
   selected->inverseMass=effective;

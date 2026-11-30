@@ -71,10 +71,10 @@ chardetng = "0.1.17"
 tracy-client = { version = "0.18.4", optional = true, default-features = false }
 itertools = "0.14.0"
 
-[target.'cfg(not(target_family = "wasm"))'.dependencies.futures]
+[target.'cfg(not(all(target_family = "wasm", target_os = "unknown")))'.dependencies.futures]
 workspace = true
 
-[target.'cfg(target_family = "wasm")'.dependencies.wasm-bindgen-futures]
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies.wasm-bindgen-futures]
 version = "0.4.70"
 
 [features]

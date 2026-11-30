@@ -195,19 +195,33 @@ pub struct CachedNifScene {
 pub(crate) fn build_cached_scene(nif: &NifFile) -> CachedNifScene {
     let world_mats = compute_world_transforms(nif);
     let mut paths = HashMap::new();
+    let mut app_culled = std::collections::HashSet::new();
+    let node_culled = |block: &NiObject| -> bool {
+        match block {
+            NiObject::NiNode(n) => n.base.flags & 1 != 0,
+            NiObject::NiSortAdjustNode(n) => n.base.base.flags & 1 != 0,
+            NiObject::NiMesh(m) => m.base.base.flags & 1 != 0,
+            NiObject::NiPSParticleSystem(ps) => ps.base.base.base.flags & 1 != 0,
+            _ => false,
+        }
+    };
     if let Some(Some(root)) = nif.roots.first() {
-        let mut queue = vec![(*root, Vec::new())];
-        while let Some((index, path)) = queue.pop() {
+        let mut queue = vec![(*root, Vec::new(), false)];
+        while let Some((index, path, parent_culled)) = queue.pop() {
             if paths.contains_key(&index) {
                 continue;
             }
             paths.insert(index, path.clone());
             if let Some(block) = nif.blocks.get(index as usize) {
+                let culled = parent_culled || node_culled(block);
+                if culled {
+                    app_culled.insert(index);
+                }
                 for (slot, child) in block.children().iter().enumerate() {
                     if let Some(child) = child {
                         let mut p = path.clone();
                         p.push(slot as u32);
-                        queue.push((*child, p));
+                        queue.push((*child, p, culled));
                     }
                 }
             }
@@ -222,10 +236,21 @@ pub(crate) fn build_cached_scene(nif: &NifFile) -> CachedNifScene {
     for (idx, block) in nif.blocks.iter().enumerate() {
         let mesh_data = match block {
             NiObject::NiMesh(mesh_data) => Some(mesh_data),
-            NiObject::NiPSParticleSystem(ps_data) => Some(&ps_data.base),
             _ => None,
         };
         if let Some(mesh_data) = mesh_data {
+            if app_culled.contains(&(idx as u32)) || (mesh_data.base.base.flags & 1 != 0) {
+                continue;
+            }
+            let mesh_name_low = mesh_data.base.base.base.name.to_ascii_lowercase();
+            if mesh_name_low.contains("shadowvol")
+                || mesh_name_low.contains("shadow_vol")
+                || mesh_name_low.contains("silhouette")
+                || mesh_name_low.ends_with("_col")
+                || mesh_name_low.ends_with("_collision")
+            {
+                continue;
+            }
             let (geometry, colour_indices, source_indices, extra_uvs) =
                 match crate::wii_mesh::extract(nif, mesh_data) {
                     Ok(decoded) => (
@@ -246,6 +271,12 @@ pub(crate) fn build_cached_scene(nif: &NifFile) -> CachedNifScene {
                 };
             if let Some(extracted) = geometry {
                 let mut surface = find_mesh_surface(nif, idx);
+                if surface.material.shader.as_deref().is_some_and(|s| {
+                    let low = s.to_ascii_lowercase();
+                    low.contains("shadowvol") || low.contains("silhouette")
+                }) {
+                    continue;
+                }
                 surface.material.has_vertex_colors =
                     extracted.colors.as_ref().is_some_and(|c| !c.is_empty());
                 let mat = world_mats[idx];
@@ -1998,6 +2029,58 @@ fn lerp_u8(a: u8, b: u8, n: u32, d: u32) -> u8 {
     ((a as u32 * (d - n) + b as u32 * n + d / 2) / d) as u8
 }
 
+fn decode_uncompressed_dds(data: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    if data.len() < 128 || &data[..4] != b"DDS " {
+        return None;
+    }
+    let height = u32::from_le_bytes(data[12..16].try_into().ok()?);
+    let width = u32::from_le_bytes(data[16..20].try_into().ok()?);
+    let pf_flags = u32::from_le_bytes(data[80..84].try_into().ok()?);
+    let fourcc = u32::from_le_bytes(data[84..88].try_into().ok()?);
+    let rgb_bits = u32::from_le_bytes(data[88..92].try_into().ok()?);
+    if width == 0 || height == 0 || fourcc != 0 || (pf_flags & 0x40) == 0 {
+        return None;
+    }
+    let r_mask = u32::from_le_bytes(data[92..96].try_into().ok()?);
+    let g_mask = u32::from_le_bytes(data[96..100].try_into().ok()?);
+    let b_mask = u32::from_le_bytes(data[100..104].try_into().ok()?);
+    let a_mask = u32::from_le_bytes(data[104..108].try_into().ok()?);
+    let has_alpha = (pf_flags & 0x1) != 0 && a_mask != 0;
+    let bpp = (rgb_bits / 8) as usize;
+    if !matches!(bpp, 3 | 4) {
+        return None;
+    }
+    let count = (width as usize).checked_mul(height as usize)?;
+    let pixel_bytes = data.get(128..128usize.checked_add(count.checked_mul(bpp)?)?)?;
+    let extract = |word: u32, mask: u32| -> u8 {
+        if mask == 0 {
+            return 0;
+        }
+        let shift = mask.trailing_zeros();
+        let max_v = mask >> shift;
+        let v = (word & mask) >> shift;
+        if max_v == 255 {
+            v as u8
+        } else {
+            ((v as u64 * 255 + max_v as u64 / 2) / max_v as u64) as u8
+        }
+    };
+    let mut out = vec![0u8; count * 4];
+    for (i, chunk) in pixel_bytes.chunks_exact(bpp).enumerate() {
+        let word = if bpp == 4 {
+            u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])
+        } else {
+            u32::from_le_bytes([chunk[0], chunk[1], chunk[2], 0])
+        };
+        let o = i * 4;
+        out[o] = extract(word, r_mask);
+        out[o + 1] = extract(word, g_mask);
+        out[o + 2] = extract(word, b_mask);
+        out[o + 3] = if has_alpha { extract(word, a_mask) } else { 255 };
+    }
+    Some((out, width, height))
+}
+
 pub(crate) fn decode_image_bytes(data: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
     if let Ok(nif) = NifFile::load_bytes(data) {
         for (block_index, block) in nif.blocks.iter().enumerate() {
@@ -2040,8 +2123,16 @@ pub(crate) fn decode_image_bytes(data: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
             }
         }
     }
-    let decoded = image::load_from_memory(data)
-        .or_else(|_| image::load_from_memory_with_format(data, image::ImageFormat::Tga));
+    if let Some(dds) = decode_uncompressed_dds(data) {
+        return Some(dds);
+    }
+    let decoded = image::load_from_memory(data).or_else(|e| {
+        if data.starts_with(b"DDS ") || data.starts_with(b"Gamebryo") {
+            Err(e)
+        } else {
+            image::load_from_memory_with_format(data, image::ImageFormat::Tga)
+        }
+    });
     if let Ok(img) = decoded {
         let rgba = img.to_rgba8();
         let (w, h) = rgba.dimensions();

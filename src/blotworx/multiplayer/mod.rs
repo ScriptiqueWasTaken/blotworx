@@ -5,11 +5,15 @@
 //! - Real-time 3D spatialized proximity voice chat (`V` Push-to-Talk or Open Mic)
 //! - Native Discord Rich Presence IPC & Discord Invite system (`blotworx://join/<addr>` + IPC)
 
+pub mod custom_characters;
 pub mod discord;
+pub mod game_modes;
+pub mod lobby;
 pub mod net;
 pub mod pants;
 pub mod protocol;
 pub mod relay;
+pub mod split_screen;
 pub mod voice;
 
 use crate::render_support::viewport3d::GpuDrawCommand;
@@ -52,6 +56,12 @@ pub enum ConnectionState {
     Connected { addr: String },
 }
 
+pub enum P1SwapOutcome {
+    None,
+    DisguisedProp,
+    CustomCharacter { range: std::ops::Range<usize> },
+}
+
 pub struct Multiplayer {
     pub panel_open: bool,
     pub username: String,
@@ -60,6 +70,25 @@ pub struct Multiplayer {
     pub public_addr_override: String,
     pub join_input: String,
     pub discord_app_id_input: String,
+    pub game: lobby::LobbyGame,
+    pub local_character: lobby::LobbyCharacter,
+    pub local_ready: bool,
+    pub campaign_slot: u8,
+    pub lobby: lobby::LobbyRoster,
+    pub room_load: lobby::RoomLoadExchange,
+    pub settings: game_modes::LobbySettings,
+    pub prop_hunt: game_modes::PropHuntRuntime,
+    pub sandbox: game_modes::SandboxRuntime,
+    pub characters: custom_characters::CustomCharacterModelCache,
+    pub local_custom_character: String,
+    pub p2_custom_character: String,
+    pub remote_characters: HashMap<u8, String>,
+    pub lobby_tab: usize,
+    pub char_search: String,
+    pub char_category_idx: usize,
+    last_mode_sync_sent: Instant,
+    p2_client: Option<NetClient>,
+    p2_target: Option<String>,
 
     lan_ip: String,
     public_ip: Option<String>,
@@ -106,6 +135,14 @@ pub struct Multiplayer {
 
 impl Multiplayer {
     pub fn new(initial_level: &str, auto_join: Option<String>) -> Self {
+        Self::new_for_game(lobby::LobbyGame::EpicMickey, initial_level, auto_join)
+    }
+
+    pub fn new_for_game(
+        game: lobby::LobbyGame,
+        initial_level: &str,
+        auto_join: Option<String>,
+    ) -> Self {
         register_uri_protocol();
         let default_name = std::env::var("USERNAME")
             .or_else(|_| std::env::var("USER"))
@@ -118,6 +155,8 @@ impl Multiplayer {
         let lan_ip = detect_lan_ip();
         let public_ip_rx = Some(spawn_public_ip_lookup());
         let now = Instant::now();
+        let mut lobby = lobby::LobbyRoster::new(game, default_name.clone(), MAX_PLAYERS as u8);
+        let _ = lobby.set_campaign(game, 0, initial_level);
 
         let mut mp = Self {
             panel_open: false,
@@ -127,6 +166,25 @@ impl Multiplayer {
             public_addr_override: String::new(),
             join_input: auto_join.clone().unwrap_or_default(),
             discord_app_id_input: DEFAULT_DISCORD_APP_ID.to_owned(),
+            game,
+            local_character: lobby::LobbyCharacter::Mickey,
+            local_ready: false,
+            campaign_slot: 0,
+            lobby,
+            room_load: lobby::RoomLoadExchange::default(),
+            settings: game_modes::LobbySettings::default(),
+            prop_hunt: game_modes::PropHuntRuntime::default(),
+            sandbox: game_modes::SandboxRuntime::new(),
+            characters: custom_characters::CustomCharacterModelCache::default(),
+            local_custom_character: String::new(),
+            p2_custom_character: String::new(),
+            remote_characters: HashMap::new(),
+            lobby_tab: 0,
+            char_search: String::new(),
+            char_category_idx: 0,
+            last_mode_sync_sent: now,
+            p2_client: None,
+            p2_target: None,
             lan_ip,
             public_ip: None,
             public_ip_rx,
@@ -174,8 +232,169 @@ impl Multiplayer {
         mp
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_launcher_config(
+        &mut self,
+        username: Option<String>,
+        character: Option<lobby::LobbyCharacter>,
+        color_slot: Option<u8>,
+        host_room: Option<String>,
+        join_target: Option<String>,
+        settings: Option<game_modes::LobbySettings>,
+        custom_char_p1: Option<String>,
+        custom_char_p2: Option<String>,
+        em1_root: Option<&std::path::Path>,
+        em2_root: Option<&std::path::Path>,
+    ) {
+        self.characters.ensure_catalog(em1_root, em2_root);
+        if let Some(s) = settings {
+            self.voice_settings.enabled = s.proximity_voice;
+            self.voice_settings.proximity_range = s.voice_range;
+            self.voice.update_settings(&self.voice_settings);
+            self.settings = s;
+        }
+        if let Some(c1) = custom_char_p1 {
+            self.local_custom_character = c1;
+        }
+        if let Some(c2) = custom_char_p2 {
+            self.p2_custom_character = c2;
+        }
+        if let Some(name) = username {
+            let clean = sanitize_username(&name);
+            if !clean.is_empty() {
+                self.username = clean;
+            }
+        }
+        if let Some(ch) = character {
+            self.local_character = ch;
+        }
+        if let Some(slot) = color_slot {
+            let slot = slot % (MAX_PLAYERS as u8);
+            self.chosen_color_slot = Some(slot);
+            self.local_color_slot = slot;
+        }
+        if let Some(target) = join_target {
+            if let Some(parsed) = parse_join_target(&target) {
+                self.join_input = parsed.clone();
+                self.join(&parsed);
+            }
+        } else if let Some(room) = host_room {
+            if !room.trim().is_empty() && !self.is_online() {
+                self.room_code_input = room;
+                self.host();
+            }
+        }
+    }
+
+    /// True when the active game mode requires the level to run in a static/frozen state
+    /// (AI, story triggers, IGCs, cutscenes, and screen fades paused so nothing breaks).
+    pub fn is_static_world(&self) -> bool {
+        self.settings
+            .game_mode
+            .runs_static_world(self.settings.sandbox.static_world)
+    }
+
+    pub fn broadcast_lobby_settings(&self) {
+        if self.is_host() {
+            if let Some(client) = &self.client {
+                client.send_lobby_config(self.settings.encode());
+            }
+        }
+    }
+
+    pub fn set_local_custom_character(&mut self, character_id: String) {
+        self.local_custom_character = character_id.clone();
+        if let Some(client) = &self.client {
+            client.send_character(character_id);
+        }
+    }
+
+    /// Enforce solid capsule collision against remote online players in the same level
+    /// when `settings.player_collision` is enabled.
+    pub fn resolve_remote_collisions(&self, p1: &mut super::physics::Player) {
+        if !self.is_online() || !self.settings.player_collision {
+            return;
+        }
+        let lh = level_hash(&self.current_level);
+        const MIN_DIST: f32 = 0.82;
+        for rp in self.remotes.values() {
+            if !rp.has_state || rp.level_hash != lh {
+                continue;
+            }
+            if (p1.position[1] - rp.render_pos[1]).abs() > 1.35 {
+                continue;
+            }
+            let dx = p1.position[0] - rp.render_pos[0];
+            let dz = p1.position[2] - rp.render_pos[2];
+            let d2 = dx * dx + dz * dz;
+            if d2 < MIN_DIST * MIN_DIST && d2 > 1e-6 {
+                let d = d2.sqrt();
+                let nx = dx / d;
+                let nz = dz / d;
+                let push = MIN_DIST - d;
+                p1.position[0] += nx * push;
+                p1.position[2] += nz * push;
+                let vin = p1.velocity[0] * (-nx) + p1.velocity[2] * (-nz);
+                if vin > 0.0 {
+                    p1.velocity[0] += nx * vin;
+                    p1.velocity[2] += nz * vin;
+                }
+            }
+        }
+    }
+
+    /// Synchronize local split-screen Player 2 as an independent online slot counting toward the 16-player cap.
+    pub fn sync_split_screen_slot(
+        &mut self,
+        split_active: bool,
+        p2_pos: [f32; 3],
+        p2_vel: [f32; 3],
+        p2_yaw: f32,
+        grounded: bool,
+    ) {
+        if !self.is_online() || !split_active {
+            self.p2_client = None;
+            self.p2_target = None;
+            return;
+        }
+        let target = match &self.state {
+            ConnectionState::HostingLan { port } => format!("127.0.0.1:{port}"),
+            ConnectionState::HostingRoom { room_code, .. } => room_code.clone(),
+            ConnectionState::Connected { addr } => addr.clone(),
+            _ => return,
+        };
+        if self.p2_client.is_none() || self.p2_target.as_deref() != Some(target.as_str()) {
+            let p2_name = sanitize_username(&format!("{}_P2", self.username));
+            let p2_color = (self.local_color_slot + 1) % (MAX_PLAYERS as u8);
+            if let Ok(c) = NetClient::connect(&target, p2_name, p2_color, self.current_level.clone()) {
+                self.p2_client = Some(c);
+                self.p2_target = Some(target);
+            }
+        }
+        if let Some(c) = &self.p2_client {
+            let _ = c.poll_events();
+            let flags = if grounded { FLAG_GROUNDED } else { 0 };
+            c.send_state(NetPlayerState {
+                id: 0,
+                color_slot: (self.local_color_slot + 1) % (MAX_PLAYERS as u8),
+                pos: p2_pos,
+                vel: p2_vel,
+                yaw: p2_yaw,
+                flags,
+                anim_speed: (p2_vel[0] * p2_vel[0] + p2_vel[2] * p2_vel[2]).sqrt(),
+                anim_clip_hash: 0,
+                anim_time: 0.0,
+                level_hash: level_hash(&self.current_level),
+            });
+        }
+    }
+
     pub fn is_online(&self) -> bool {
         !matches!(self.state, ConnectionState::Offline)
+    }
+
+    pub fn local_player_id(&self) -> Option<u8> {
+        self.local_id
     }
 
     pub fn is_host(&self) -> bool {
@@ -467,6 +686,8 @@ impl Multiplayer {
 
     pub fn disconnect(&mut self) {
         let was_online = self.is_online();
+        self.p2_client = None;
+        self.p2_target = None;
         self.client = None;
         self.server = None;
         self.local_id = None;
@@ -690,6 +911,12 @@ impl Multiplayer {
                         }
                     } else if self.is_host() {
                         self.force_world_sync_now = true;
+                        self.broadcast_lobby_settings();
+                    }
+                    if !self.local_custom_character.is_empty() {
+                        if let Some(client) = &self.client {
+                            client.send_character(self.local_custom_character.clone());
+                        }
                     }
                     presence_dirty = true;
                 }
@@ -789,6 +1016,49 @@ impl Multiplayer {
                         self.pending_host_level_req = Some((level, clean));
                     }
                 }
+                ClientEvent::LobbyConfig(bytes) => {
+                    if let Some(cfg) = game_modes::LobbySettings::decode(&bytes) {
+                        self.voice_settings.enabled = cfg.proximity_voice;
+                        self.voice_settings.proximity_range = cfg.voice_range;
+                        self.voice.update_settings(&self.voice_settings);
+                        self.settings = cfg;
+                        self.set_notice(format!(
+                            "Lobby mode synced: {}",
+                            self.settings.game_mode.label()
+                        ));
+                    }
+                }
+                ClientEvent::CharacterSync {
+                    player_id,
+                    character_id,
+                } => {
+                    if Some(player_id) != self.local_id {
+                        self.remote_characters.insert(player_id, character_id);
+                    }
+                }
+                ClientEvent::ModeSync { mode, payload } => {
+                    if self.is_client_only() {
+                        match game_modes::GameMode::from_u8(mode) {
+                            game_modes::GameMode::Sandbox => {
+                                if let Ok(objs) =
+                                    serde_json::from_slice::<Vec<game_modes::SandboxObject>>(&payload)
+                                {
+                                    self.sandbox.objects = objs;
+                                }
+                            }
+                            game_modes::GameMode::PropHunt => {
+                                if let Ok((phase, timer, round)) =
+                                    serde_json::from_slice::<(game_modes::PropHuntPhase, f32, u32)>(&payload)
+                                {
+                                    self.prop_hunt.phase = phase;
+                                    self.prop_hunt.timer = timer;
+                                    self.prop_hunt.round_number = round;
+                                }
+                            }
+                            game_modes::GameMode::CampaignCoop => {}
+                        }
+                    }
+                }
                 ClientEvent::Disconnected(reason) => {
                     disconnect_reason = Some(reason);
                 }
@@ -812,6 +1082,28 @@ impl Multiplayer {
 
         // Send local player pose at 30 Hz + any captured proximity voice frames immediately
         if let Some(client) = &self.client {
+            if self.is_host()
+                && now.duration_since(self.last_mode_sync_sent) >= Duration::from_millis(350)
+            {
+                self.last_mode_sync_sent = now;
+                match self.settings.game_mode {
+                    game_modes::GameMode::Sandbox => {
+                        if let Ok(bytes) = serde_json::to_vec(&self.sandbox.objects) {
+                            client.send_mode_sync(game_modes::GameMode::Sandbox as u8, bytes);
+                        }
+                    }
+                    game_modes::GameMode::PropHunt => {
+                        if let Ok(bytes) = serde_json::to_vec(&(
+                            self.prop_hunt.phase,
+                            self.prop_hunt.timer,
+                            self.prop_hunt.round_number,
+                        )) {
+                            client.send_mode_sync(game_modes::GameMode::PropHunt as u8, bytes);
+                        }
+                    }
+                    game_modes::GameMode::CampaignCoop => {}
+                }
+            }
             let lh = level_hash(&self.current_level);
             for frame in self.voice.drain_captured_frames() {
                 client.send_voice(player_pos, lh, frame);
@@ -874,6 +1166,336 @@ impl Multiplayer {
         self.remotes.retain(|id, _| active_ids.contains(id));
     }
 
+    /// Recolor a single Mickey draw's shorts texture to the chosen multiplayer pants color slot.
+    pub fn recolor_draw_pants(&mut self, draw: &mut GpuDrawCommand, color_slot: u8) {
+        self.pants_cache.apply_to_draw(draw, color_slot);
+    }
+
+    /// Append a local split-screen Player 2 Mickey onto `draws` with P2's own Havok clip,
+    /// camera-specific ear pose, paintbrush, and distinct royal-blue pants color.
+    #[allow(clippy::too_many_arguments)]
+    pub fn append_split_p2_draws(
+        &mut self,
+        world: &mut super::assets::World,
+        lit_player_templates: &[(usize, GpuDrawCommand)],
+        ear_pose: &mut Option<super::ears::Pose>,
+        ear_camera: super::ears::EarTransform,
+        view: &[f32; 16],
+        pos: [f32; 3],
+        yaw: f32,
+        anim_clip_hash: u32,
+        anim_time: f32,
+        flags: u8,
+        draws: &mut Vec<GpuDrawCommand>,
+    ) {
+        // Append P2 using Prop Hunt disguise, Cross-Game Custom Character, or animated blue-pants Mickey
+        if self.settings.game_mode == game_modes::GameMode::PropHunt
+            && self.prop_hunt.p2_team == game_modes::PropHuntTeam::Prop
+            && self.prop_hunt.p2_alive
+        {
+            if let Some(prop) = self.prop_hunt.prop_by_id(self.prop_hunt.p2_prop_id) {
+                let prop_yaw = if self.prop_hunt.p2_prop_locked {
+                    self.prop_hunt.p2_locked_yaw
+                } else {
+                    yaw
+                };
+                prop.append_at(pos, prop_yaw, 1.0, false, draws);
+                return;
+            }
+        }
+        if self.settings.custom_characters_enabled && !self.p2_custom_character.is_empty() {
+            let cid = self.p2_custom_character.clone();
+            let grounded = (flags & FLAG_GROUNDED) != 0;
+            let spinning = (flags & FLAG_SPINNING) != 0;
+            let speed = if (flags & FLAG_JUMPING) != 0 { 3.5 } else { 2.0 };
+            if self.characters.append_character_draws(
+                &cid, pos, yaw, speed, grounded, spinning, anim_time, 1.0, draws,
+            ) {
+                return;
+            }
+        }
+        if lit_player_templates.is_empty() {
+            return;
+        }
+        let local_color = self.local_color_slot();
+        let p2_color = if local_color == 1 { 2 } else { 1 };
+        append_remote_player_draws(
+            &mut self.pants_cache,
+            world,
+            lit_player_templates,
+            ear_pose,
+            ear_camera,
+            view,
+            pos,
+            yaw,
+            anim_clip_hash,
+            anim_time,
+            p2_color,
+            flags,
+            draws,
+        );
+    }
+
+    /// Play an authentic sound from the local Custom Character's own `.bnk` audio bank (when active).
+    pub fn play_local_character_cue(&mut self, cue: custom_characters::CharacterAudioCue) {
+        if self.settings.custom_characters_enabled && !self.local_custom_character.is_empty() {
+            let cid = self.local_custom_character.clone();
+            self.characters.play_character_cue(&cid, cue);
+        }
+    }
+
+    /// Outcome of replacing P1's default Mickey mesh with a Prop Hunt disguise or Custom Character.
+    pub fn apply_shadow_override(
+        frame: &mut Option<std::sync::Arc<crate::render_support::model_shadow::Frame>>,
+        draws: &[GpuDrawCommand],
+        range: std::ops::Range<usize>,
+    ) {
+        let Some(existing) = frame.as_ref() else {
+            return;
+        };
+        let casters: Vec<crate::render_support::model_shadow::Caster> = draws
+            .get(range)
+            .unwrap_or(&[])
+            .iter()
+            .filter(|d| !d.indices.is_empty() && !d.v_data.is_empty())
+            .map(|d| crate::render_support::model_shadow::Caster {
+                vertices: d.v_data.clone(),
+                indices: d.indices.clone(),
+                model: d.trans_mat,
+            })
+            .collect();
+        if casters.is_empty() {
+            *frame = None;
+            return;
+        }
+        let mut updated = (**existing).clone();
+        updated.casters = casters;
+        *frame = Some(std::sync::Arc::new(updated));
+    }
+
+    /// Replace P1's default Mickey draws with either a Prop Hunt disguise prop (hiding BOTH Mickey &
+    /// Magic Brush cleanly, returning `P1SwapOutcome::DisguisedProp` so drop shadow is also disabled!)
+    /// or a true Cross-Game Custom Character swap (re-parenting the Magic Brush into the character's
+    /// OWN live right-hand bone, or hiding it if they have no hand bone, and driving Mickey-compatible
+    /// rigs directly from Mickey's live Havok behavior pose!).
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_local_mode_and_character_em1(
+        &mut self,
+        player_draw_indices: &[usize],
+        brush_draw_indices: &[usize],
+        p1_pos: [f32; 3],
+        p1_yaw: f32,
+        p1_speed: f32,
+        p1_grounded: bool,
+        p1_spinning: bool,
+        anim_time: f32,
+        live_player_pose: Option<&[epic_mickey_lib_rs::hkx_file::HkxBone]>,
+        mickey_ref_bones: Option<&[epic_mickey_lib_rs::hkx_file::HkxBone]>,
+        draws: &mut Vec<GpuDrawCommand>,
+    ) -> P1SwapOutcome {
+        if let Some(req_cid) = self.sandbox.pending_play_as_character.take() {
+            self.settings.custom_characters_enabled = true;
+            self.set_local_custom_character(req_cid);
+        }
+        let mut outcome = P1SwapOutcome::None;
+        let start = draws.len();
+        if self.settings.game_mode == game_modes::GameMode::PropHunt
+            && self.prop_hunt.local_team == game_modes::PropHuntTeam::Prop
+            && self.prop_hunt.local_alive
+        {
+            if let Some(prop) = self.prop_hunt.prop_by_id(self.prop_hunt.local_prop_id) {
+                let pyaw = if self.prop_hunt.local_prop_locked {
+                    self.prop_hunt.local_locked_yaw
+                } else {
+                    p1_yaw
+                };
+                prop.append_at(p1_pos, pyaw, 1.0, false, draws);
+                // Hide BOTH Mickey body AND Magic Brush completely while disguised as a Prop!
+                for &idx in player_draw_indices.iter().chain(brush_draw_indices.iter()) {
+                    if let Some(d) = draws.get_mut(idx) {
+                        d.indices = std::sync::Arc::new(Vec::new());
+                    }
+                }
+                outcome = P1SwapOutcome::DisguisedProp;
+            }
+        } else if self.settings.custom_characters_enabled && !self.local_custom_character.is_empty() {
+            let cid = self.local_custom_character.clone();
+            if let Some(hand_world_opt) = self.characters.append_character_draws_with_pose(
+                1,
+                &cid,
+                p1_pos,
+                p1_yaw,
+                p1_speed,
+                p1_grounded,
+                p1_spinning,
+                anim_time,
+                1.0,
+                live_player_pose,
+                mickey_ref_bones,
+                draws,
+            ) {
+                for &idx in player_draw_indices {
+                    if let Some(d) = draws.get_mut(idx) {
+                        d.indices = std::sync::Arc::new(Vec::new());
+                    }
+                }
+                // Re-attach the Magic Brush directly to the swapped character's live right-hand bone!
+                // If the character has no hand bone, hide the brush so it never floats in midair.
+                match hand_world_opt {
+                    Some(hand_mat) => {
+                        for &idx in brush_draw_indices {
+                            if let Some(d) = draws.get_mut(idx) {
+                                d.trans_mat = hand_mat;
+                            }
+                        }
+                    }
+                    None => {
+                        for &idx in brush_draw_indices {
+                            if let Some(d) = draws.get_mut(idx) {
+                                d.indices = std::sync::Arc::new(Vec::new());
+                            }
+                        }
+                    }
+                }
+                outcome = P1SwapOutcome::CustomCharacter { range: start..draws.len() };
+            }
+        }
+        if self.settings.game_mode == game_modes::GameMode::Sandbox {
+            self.sandbox
+                .append_draws(&mut self.characters, anim_time, draws);
+        }
+        outcome
+    }
+
+    /// Apply Prop Hunt disguise, Cross-Game Custom Characters, Sandbox objects, and ALL remote
+    /// online players into EM2's visible draw slice!
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_em2_multiplayer_draws(
+        &mut self,
+        p1_vis_indices: &[usize],
+        p1_brush_vis_indices: &[usize],
+        p1_pos: [f32; 3],
+        p1_yaw: f32,
+        p1_speed: f32,
+        p1_grounded: bool,
+        p1_spinning: bool,
+        anim_time: f32,
+        p1_matrix: [f32; 16],
+        p1_template_draws: &[GpuDrawCommand],
+        visible: &mut Vec<GpuDrawCommand>,
+    ) -> P1SwapOutcome {
+        if let Some(req_cid) = self.sandbox.pending_play_as_character.take() {
+            self.settings.custom_characters_enabled = true;
+            self.set_local_custom_character(req_cid);
+        }
+        // 1. Local P1 custom character or Prop Hunt disguise
+        let mut outcome = P1SwapOutcome::None;
+        let start = visible.len();
+        if self.settings.game_mode == game_modes::GameMode::PropHunt
+            && self.prop_hunt.local_team == game_modes::PropHuntTeam::Prop
+            && self.prop_hunt.local_alive
+        {
+            if let Some(prop) = self.prop_hunt.prop_by_id(self.prop_hunt.local_prop_id) {
+                let pyaw = if self.prop_hunt.local_prop_locked {
+                    self.prop_hunt.local_locked_yaw
+                } else {
+                    p1_yaw
+                };
+                prop.append_at(p1_pos, pyaw, 1.0, false, visible);
+                for &idx in p1_vis_indices.iter().chain(p1_brush_vis_indices.iter()) {
+                    if let Some(d) = visible.get_mut(idx) {
+                        d.indices = std::sync::Arc::new(Vec::new());
+                    }
+                }
+                outcome = P1SwapOutcome::DisguisedProp;
+            }
+        } else if self.settings.custom_characters_enabled && !self.local_custom_character.is_empty() {
+            let cid = self.local_custom_character.clone();
+            if let Some(hand_world_opt) = self.characters.append_character_draws_with_pose(
+                1, &cid, p1_pos, p1_yaw, p1_speed, p1_grounded, p1_spinning, anim_time, 1.0, None, None, visible,
+            ) {
+                for &idx in p1_vis_indices {
+                    if let Some(d) = visible.get_mut(idx) {
+                        d.indices = std::sync::Arc::new(Vec::new());
+                    }
+                }
+                match hand_world_opt {
+                    Some(hand_mat) => {
+                        for &idx in p1_brush_vis_indices {
+                            if let Some(d) = visible.get_mut(idx) {
+                                d.trans_mat = hand_mat;
+                            }
+                        }
+                    }
+                    None => {
+                        for &idx in p1_brush_vis_indices {
+                            if let Some(d) = visible.get_mut(idx) {
+                                d.indices = std::sync::Arc::new(Vec::new());
+                            }
+                        }
+                    }
+                }
+                outcome = P1SwapOutcome::CustomCharacter { range: start..visible.len() };
+            }
+        }
+
+        // 2. Render all online remote players in this EM2 level!
+        if self.is_online() {
+            let my_lh = level_hash(&self.current_level);
+            let mut remote_ids: Vec<u8> = self.remotes.keys().copied().collect();
+            remote_ids.sort_unstable();
+            for id in remote_ids {
+                let Some(rp) = self.remotes.get(&id) else {
+                    continue;
+                };
+                if !rp.has_state || rp.level_hash != my_lh {
+                    continue;
+                }
+                let custom_id = self.remote_characters.get(&id).cloned().unwrap_or_default();
+                let grounded = (rp.flags & FLAG_GROUNDED) != 0;
+                let spinning = (rp.flags & FLAG_SPINNING) != 0;
+                if self.settings.custom_characters_enabled && !custom_id.is_empty() {
+                    if self.characters.append_character_draws(
+                        &custom_id,
+                        rp.render_pos,
+                        rp.render_yaw,
+                        rp.anim_speed,
+                        grounded,
+                        spinning,
+                        rp.render_anim_time,
+                        1.0,
+                        visible,
+                    ) {
+                        continue;
+                    }
+                }
+                // Fallback: clone P1's EM2 Mickey templates repositioned to remote player + unique pants color!
+                if !p1_template_draws.is_empty() {
+                    let (sy, cy) = rp.render_yaw.sin_cos();
+                    let rm = [
+                        cy, 0., -sy, 0., 0., 1., 0., 0., sy, 0., cy, 0.,
+                        rp.render_pos[0], rp.render_pos[1], rp.render_pos[2], 1.,
+                    ];
+                    if let Ok(delta) = super::model_body_binding::delta(&p1_matrix, &rm) {
+                        for base in p1_template_draws {
+                            let mut d = base.clone();
+                            d.trans_mat = super::havok_2012_geometry::compose(&delta, &d.trans_mat);
+                            self.pants_cache.apply_to_draw(&mut d, rp.info.color_slot);
+                            visible.push(d);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Sandbox spawned objects
+        if self.settings.game_mode == game_modes::GameMode::Sandbox {
+            self.sandbox
+                .append_draws(&mut self.characters, anim_time, visible);
+        }
+        outcome
+    }
+
     /// Apply the local player's unique pants color to Mickey's draws AND append all remote Mickeys
     /// in the same level — each independently animated, rotated, ear-billboarded to the local camera,
     /// holding their own paintbrush, and wearing their own unique pants color.
@@ -922,6 +1544,25 @@ impl Multiplayer {
             };
             if !rp.has_state || rp.level_hash != my_level_hash {
                 continue;
+            }
+            if self.settings.custom_characters_enabled {
+                if let Some(cid) = self.remote_characters.get(&id).filter(|s| !s.is_empty()).cloned() {
+                    let grounded = (rp.flags & FLAG_GROUNDED) != 0;
+                    let spinning = (rp.flags & FLAG_SPINNING) != 0;
+                    if self.characters.append_character_draws(
+                        &cid,
+                        rp.render_pos,
+                        rp.render_yaw,
+                        rp.anim_speed,
+                        grounded,
+                        spinning,
+                        rp.render_anim_time,
+                        1.0,
+                        draws,
+                    ) {
+                        continue;
+                    }
+                }
             }
             let ear_entry = self.remote_ears.entry(id).or_insert(None);
             let cam_copy = super::ears::EarTransform {
@@ -1285,7 +1926,160 @@ impl Multiplayer {
         let my_slot = self.local_color_slot();
         let my_color = pants_color(my_slot);
 
-        // 1. Player Profile & Interactive 16-Color Pants Picker
+        // Top Lobby Mode & Navigation Bar
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(format!("Game: {}", self.game.label()));
+            ui.separator();
+            ui.colored_label(
+                egui::Color32::from_rgb(100, 210, 255),
+                format!("Mode: {}", self.settings.game_mode.label()),
+            );
+            ui.separator();
+            if self.is_static_world() {
+                ui.colored_label(egui::Color32::from_rgb(120, 235, 155), "Static World");
+                ui.separator();
+            }
+            if ui.checkbox(&mut self.local_ready, "Ready").changed() {
+                if let Some(id) = self.local_id {
+                    self.lobby.set_ready(id, self.local_ready);
+                }
+            }
+            if self.p2_client.is_some() {
+                ui.colored_label(egui::Color32::from_rgb(96, 186, 252), "Split-Screen P2 Online");
+            }
+        });
+        ui.add_space(4.0);
+
+        // Mode & Settings Controls (Host or Offline editable; synced to all clients!)
+        let can_edit_lobby = !self.is_client_only();
+        let mut settings_dirty = false;
+        ui.collapsing("Game Mode & Lobby Settings", |ui| {
+            ui.add_enabled_ui(can_edit_lobby, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong("Mode:");
+                    for mode in game_modes::GameMode::ALL {
+                        let lbl = match mode.badge() {
+                            Some(b) => format!("{} [{b}]", mode.label()),
+                            None => mode.label().to_owned(),
+                        };
+                        if ui.selectable_value(&mut self.settings.game_mode, mode, lbl).changed() {
+                            settings_dirty = true;
+                        }
+                    }
+                });
+                ui.weak(self.settings.game_mode.description());
+                ui.horizontal_wrapped(|ui| {
+                    settings_dirty |= ui.checkbox(&mut self.settings.custom_characters_enabled, "Custom Characters (EM1 + EM2)").changed();
+                    settings_dirty |= ui.checkbox(&mut self.settings.player_collision, "Player Collision").changed();
+                    settings_dirty |= ui.checkbox(&mut self.settings.friendly_fire, "Friendly Fire").changed();
+                    settings_dirty |= ui.checkbox(&mut self.settings.shared_checkpoints, "Shared Checkpoints").changed();
+                });
+                match self.settings.game_mode {
+                    game_modes::GameMode::PropHunt => {
+                        ui.horizontal_wrapped(|ui| {
+                            settings_dirty |= ui.add(egui::Slider::new(&mut self.settings.prop_hunt.round_seconds, 60..=420).text("Round (s)")).changed();
+                            settings_dirty |= ui.add(egui::Slider::new(&mut self.settings.prop_hunt.hide_seconds, 10..=60).text("Hide (s)")).changed();
+                            settings_dirty |= ui.add(egui::Slider::new(&mut self.settings.prop_hunt.taunt_interval_seconds, 0..=60).text("Auto-Taunt (s)")).changed();
+                            settings_dirty |= ui.add(egui::Slider::new(&mut self.settings.prop_hunt.wrong_shot_penalty, 0..=3).text("Miss Penalty HP")).changed();
+                            settings_dirty |= ui.checkbox(&mut self.settings.prop_hunt.allow_mid_round_morph, "Mid-Round Morph").changed();
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Start / Restart Prop Hunt Round").clicked() {
+                                self.prop_hunt.start_round(&self.settings.prop_hunt, self.p2_client.is_some());
+                            }
+                            if ui.button("Swap My Team (Prop <-> Hunter)").clicked() {
+                                self.prop_hunt.local_team = match self.prop_hunt.local_team {
+                                    game_modes::PropHuntTeam::Prop => game_modes::PropHuntTeam::Hunter,
+                                    game_modes::PropHuntTeam::Hunter => game_modes::PropHuntTeam::Prop,
+                                };
+                            }
+                            if ui.button("Morph Next Prop (E)").clicked() {
+                                self.prop_hunt.cycle_local_prop(1, &self.settings.prop_hunt);
+                            }
+                        });
+                    }
+                    game_modes::GameMode::Sandbox => {
+                        ui.horizontal_wrapped(|ui| {
+                            settings_dirty |= ui.checkbox(&mut self.settings.sandbox.static_world, "Static World").changed();
+                            settings_dirty |= ui.checkbox(&mut self.settings.sandbox.allow_noclip, "Noclip (V)").changed();
+                            settings_dirty |= ui.checkbox(&mut self.settings.sandbox.god_mode, "God Mode").changed();
+                            settings_dirty |= ui.checkbox(&mut self.settings.sandbox.infinite_brush, "Infinite Brush").changed();
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Open Spawn Menu (Q)").clicked() {
+                                self.sandbox.menu_open = !self.sandbox.menu_open;
+                            }
+                            if ui.button(if self.sandbox.noclip { "Disable Noclip (V)" } else { "Enable Noclip (V)" }).clicked() {
+                                self.sandbox.noclip = !self.sandbox.noclip;
+                            }
+                            if ui.button("Clear Spawned Objects").clicked() {
+                                self.sandbox.clear_all();
+                            }
+                        });
+                    }
+                    game_modes::GameMode::CampaignCoop => {}
+                }
+            });
+            if settings_dirty {
+                self.broadcast_lobby_settings();
+            }
+        });
+
+        // Cross-Game Custom Character Picker (when enabled!)
+        if self.settings.custom_characters_enabled {
+            let active_name = self.characters.display_name_for(&self.local_custom_character).to_owned();
+            ui.collapsing(format!("Custom Character: {active_name} ({} available from EM1+EM2)", self.characters.catalog.len()), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Search:");
+                    ui.add(egui::TextEdit::singleline(&mut self.char_search).desired_width(170.0));
+                    if ui.selectable_label(self.local_custom_character.is_empty(), "Default Mickey").clicked() {
+                        self.set_local_custom_character(String::new());
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    for (idx, &cat) in custom_characters::CHARACTER_CATEGORIES.iter().enumerate() {
+                        ui.selectable_value(&mut self.char_category_idx, idx, cat);
+                    }
+                });
+                let q = self.char_search.trim().to_ascii_lowercase();
+                let cat_filter = custom_characters::CHARACTER_CATEGORIES
+                    .get(self.char_category_idx)
+                    .copied()
+                    .unwrap_or("All");
+                let mut picked_id: Option<String> = None;
+                let mut picked_p2_id: Option<String> = None;
+                egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for entry in &self.characters.catalog {
+                            if cat_filter != "All" && entry.category != cat_filter {
+                                continue;
+                            }
+                            if !q.is_empty() && !entry.display_name.to_ascii_lowercase().contains(&q) {
+                                continue;
+                            }
+                            let selected = self.local_custom_character.eq_ignore_ascii_case(&entry.id);
+                            let lbl = format!("[{}] {}", entry.source.tag(), entry.display_name);
+                            let resp = ui.selectable_label(selected, lbl);
+                            if resp.clicked() {
+                                picked_id = Some(entry.id.clone());
+                            }
+                            if resp.secondary_clicked() {
+                                picked_p2_id = Some(entry.id.clone());
+                            }
+                        }
+                    });
+                });
+                ui.weak("Left-click: set P1 character · Right-click: set Split-Screen P2 character");
+                if let Some(cid) = picked_id {
+                    self.set_local_custom_character(cid);
+                }
+                if let Some(cid) = picked_p2_id {
+                    self.p2_custom_character = cid;
+                }
+            });
+        }
+        ui.add_space(4.0);
+
         ui.horizontal_wrapped(|ui| {
             ui.strong("Username:");
             let edit = ui.add_enabled(
@@ -1549,6 +2343,9 @@ impl Multiplayer {
                         self.set_notice(format!("Copied {addr} to clipboard!"));
                     }
                     if ui.button("Open Discord").clicked() {
+                        #[cfg(target_os = "emscripten")]
+                        crate::web_app::open_url("https://discord.com/channels/@me");
+                        #[cfg(not(target_os = "emscripten"))]
                         let _ = open::that("https://discord.com/channels/@me");
                     }
                 } else {

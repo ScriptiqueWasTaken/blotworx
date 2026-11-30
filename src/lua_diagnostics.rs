@@ -24,6 +24,7 @@ fn worker() -> &'static SyncSender<Request> {
     static WORKER: std::sync::OnceLock<SyncSender<Request>> = std::sync::OnceLock::new();
     WORKER.get_or_init(|| {
         let (tx, rx) = mpsc::sync_channel::<Request>(16);
+        #[cfg(not(target_os = "emscripten"))]
         std::thread::spawn(move || {
             while let Ok((revision, source, reply)) = rx.recv() {
                 let diagnostic = std::panic::catch_unwind(|| check(&source)).unwrap_or_else(|_| {
@@ -35,6 +36,8 @@ fn worker() -> &'static SyncSender<Request> {
                 let _ = reply.send((revision, diagnostic));
             }
         });
+        #[cfg(target_os = "emscripten")]
+        let _ = rx;
         tx
     })
 }

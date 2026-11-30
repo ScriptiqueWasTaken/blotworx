@@ -1,0 +1,72 @@
+{
+  "scope": "EM1 MickeyPlayerMotionControllerComponent & hkpCharacterContext States 0..12 (REL 0x097aa0..0x09b718, REL 0x220a0c..0x224250, REL 0x30a768..0x30a7d4, REL 0x379fa0..0x379ff8, DOL 0x80379d10..0x8037a108)",
+  "rel_sha256": "ac25d520f329a3d0507d656f0ab1cf1c34025bb36ff866187ad082ae3e0a4ebf",
+  "dol_sha256": "994779fa2e276983efdb50f02c406568f285a82558cb5d54bbdf74651a98a920",
+  "states": {
+    "0": { "name": "ON_GROUND", "rel_update": "0x2230e8..0x223820" },
+    "2": { "name": "IN_AIR", "rel_update": "0x2220d8..0x222a80" },
+    "3": {
+      "name": "SLIDING",
+      "rel_enter": "0x223ea0..0x223f34",
+      "rel_update": "0x223f38..0x224250",
+      "rel_controller_vars": "0x098220..0x09872c",
+      "havok_events": {
+        "EVENT_Start_Slide": 374,
+        "EVENT_Stop_Slide": 385
+      },
+      "havok_vars": {
+        "VAR_Slide_Facing": "real",
+        "VAR_Slide_Slope": "real"
+      },
+      "config_defaults": {
+        "SlideInputAttenuation": 0.15,
+        "SlideExitVelocity": 0.1,
+        "SlideMinAirGraceFrames": 4
+      }
+    },
+    "8": {
+      "name": "LEDGE_GRAB",
+      "rel_detector": "0x09a110..0x09b718",
+      "rel_update": "0x220a0c..0x2214f8",
+      "constants": {
+        "FEET_TO_HANDS_IN_LEDGE_GRAB": 0.70,
+        "MAX_LEDGE_GRAB_START_TIME": 0.10,
+        "LEDGE_JUMP_MOVEMENT": 3.5,
+        "LEDGE_JUMP_LIFT": 8.0,
+        "MIN_DISTANCE_OFF_GROUND_DEFAULT": 0.90,
+        "HANG_CLEARANCE_MIN_HEIGHT": 1.0
+      },
+      "havok_events": {
+        "EVENT_Start_Ledge_Grab": 367,
+        "EVENT_Done_Ledge_Grab_Reach": 93,
+        "EVENT_Ledge_Jumping": 225,
+        "EVENT_Cancel_Ledge_Jump": 52,
+        "EVENT_Start_Fall": 359
+      },
+      "havok_vars": {
+        "VAR_LedgeJump_Direction": "int"
+      }
+    },
+    "12": {
+      "name": "MANTLE_CLIMB",
+      "rel_update": "0x2214fc..0x221a44",
+      "havok_events": {
+        "EVENT_Start_Mantle": 368,
+        "EVENT_Stop_Mantle": 383
+      }
+    }
+  },
+  "spawn_orientation": {
+    "rel_transform_forward": "0x30a768..0x30a7d4",
+    "axis_column": 2,
+    "yaw_formula": "atan2(r[2], r[8])",
+    "camera_behind_yaw_formula": "FRAC_PI_2 - player_yaw + PI"
+  },
+  "character_mover_keyframed": {
+    "rel_property_parse": "0x379fa0..0x379ff8",
+    "dol_character_interaction_cb": "0x80379d10..0x8037a108",
+    "property_name": "Is Mover",
+    "stationary_motion_type": 4,
+    "stationary_inverse_mass": 0.0
+  }
+}

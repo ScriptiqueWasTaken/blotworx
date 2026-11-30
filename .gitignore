@@ -1,4 +1,6 @@
 /target/
+/web/dist/
+__pycache__/
 /.codex/
 /.idea/
 /.vscode/

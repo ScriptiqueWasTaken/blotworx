@@ -112,7 +112,7 @@ void main(){
                 Some(t),
                 0,
             );
-            gl.draw_buffer(glow::COLOR_ATTACHMENT0);
+            gl.draw_buffers(&[glow::COLOR_ATTACHMENT0]);
             let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
             gl.bind_framebuffer(glow::FRAMEBUFFER, old);
             if status != glow::FRAMEBUFFER_COMPLETE {

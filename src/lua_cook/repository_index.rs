@@ -1,1 +1,1 @@
-const ENTRIES: &[Entry] = &[];
+pub(crate) const ENTRIES: &[Entry] = &[];

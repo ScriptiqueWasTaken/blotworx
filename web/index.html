@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Blotworx Engine — Web</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #0e111c; color: #f8e9cf;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      display: block; outline: none; background: #0e111c;
+    }
+    #topbar {
+      position: fixed; top: 10px; right: 12px; z-index: 20;
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(14, 17, 28, 0.86);
+      border: 1px solid rgba(119, 218, 226, 0.28);
+      border-radius: 999px; padding: 5px 10px;
+      backdrop-filter: blur(8px);
+      font-size: 12px;
+      transition: opacity 0.2s ease;
+    }
+    #topbar.compact { opacity: 0.45; }
+    #topbar:hover { opacity: 1; }
+    .bw-pill {
+      color: #a3a6b0; padding: 0 4px; white-space: nowrap;
+    }
+    .bw-pill strong { color: #77dae2; font-weight: 600; }
+    .bw-btn {
+      background: rgba(34, 42, 62, 0.95);
+      color: #f8e9cf;
+      border: 1px solid rgba(250, 190, 104, 0.35);
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 12px; font-weight: 600;
+      cursor: pointer;
+    }
+    .bw-btn:hover { background: rgba(54, 68, 98, 1); border-color: #fabe68; }
+    .bw-btn.primary {
+      background: linear-gradient(135deg, #2b6f86, #1e4b64);
+      border-color: #77dae2;
+    }
+    #loader-overlay {
+      position: fixed; inset: 0; z-index: 30;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      background: radial-gradient(circle at 50% 35%, #1d263b 0%, #0e111c 75%);
+      transition: opacity 0.35s ease;
+    }
+    #loader-overlay.hidden { opacity: 0; pointer-events: none; }
+    .bw-title {
+      font-size: 28px; font-weight: 800; letter-spacing: 0.08em;
+      color: #f8e9cf;
+    }
+    .bw-sub { font-size: 13px; color: #a3a6b0; max-width: 520px; text-align: center; line-height: 1.5; }
+    .bw-bar-wrap {
+      width: 320px; height: 8px; border-radius: 999px;
+      background: rgba(255,255,255,0.08); overflow: hidden;
+      border: 1px solid rgba(119, 218, 226, 0.25);
+    }
+    .bw-bar {
+      width: 15%; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #77dae2, #fabe68);
+      transition: width 0.2s ease;
+    }
+    #drop-overlay {
+      position: fixed; inset: 0; z-index: 40;
+      display: none; align-items: center; justify-content: center;
+      background: rgba(14, 17, 28, 0.85);
+      border: 3px dashed #77dae2;
+      font-size: 20px; font-weight: 700; color: #77dae2;
+    }
+    #drop-overlay.active { display: flex; }
+    #toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 35; background: rgba(17, 22, 34, 0.94);
+      border: 1px solid rgba(119, 218, 226, 0.45);
+      color: #f8e9cf; padding: 8px 16px; border-radius: 8px;
+      font-size: 13px; display: none; max-width: 80vw;
+    }
+    #folder-input { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+
+  <div id="topbar">
+    <span class="bw-pill" id="status-pill"><strong>WEB</strong> Initializing…</span>
+    <button class="bw-btn primary" id="btn-mount">Mount Game Folder</button>
+    <button class="bw-btn" id="btn-fullscreen">Fullscreen</button>
+  </div>
+
+  <div id="loader-overlay">
+    <div class="bw-title">BLOTWORX ENGINE</div>
+    <div class="bw-sub" id="loader-msg">Loading WebAssembly runtime &amp; WebGL2 shaders…</div>
+    <div class="bw-bar-wrap"><div class="bw-bar" id="loader-bar"></div></div>
+  </div>
+
+  <div id="drop-overlay">Drop your Epic Mickey or Epic Mickey 2 game folder here</div>
+  <div id="toast"></div>
+  <input id="folder-input" type="file" webkitdirectory directory multiple />
+
+  <script>
+    const statusPill = document.getElementById('status-pill');
+    const loaderOverlay = document.getElementById('loader-overlay');
+    const loaderMsg = document.getElementById('loader-msg');
+    const loaderBar = document.getElementById('loader-bar');
+    const dropOverlay = document.getElementById('drop-overlay');
+    const toastEl = document.getElementById('toast');
+    const folderInput = document.getElementById('folder-input');
+
+    window.__bwMountedQueue = [];
+    window.__bwToastTimer = null;
+
+    function showToast(msg, ms = 4000) {
+      toastEl.textContent = msg;
+      toastEl.style.display = 'block';
+      clearTimeout(window.__bwToastTimer);
+      window.__bwToastTimer = setTimeout(() => { toastEl.style.display = 'none'; }, ms);
+    }
+
+    function setStatus(html) {
+      statusPill.innerHTML = html;
+    }
+
+    function ensureDir(path) {
+      const parts = path.split('/').filter(Boolean);
+      let cur = '';
+      for (const p of parts) {
+        cur += '/' + p;
+        try { FS.mkdir(cur); } catch (e) {}
+      }
+    }
+
+    function writeVirtualFile(fullPath, uint8) {
+      const idx = fullPath.lastIndexOf('/');
+      if (idx > 0) ensureDir(fullPath.slice(0, idx));
+      try { FS.unlink(fullPath); } catch (e) {}
+      FS.writeFile(fullPath, uint8);
+    }
+
+    // Main-thread safe synchronous HTTP Range-backed lazy file for Emscripten MEMFS.
+    // Uses x-user-defined text XHR (allowed synchronously on the main thread) with a
+    // bounded LRU chunk cache so multi-gigabyte EM1/EM2 installs stream on demand.
+    const BW_CHUNK_SIZE = 512 * 1024;
+    const BW_MAX_CACHED_CHUNKS = 384; // ~192 MB max cache
+    const bwChunkCache = new Map();
+
+    function fetchRangeSync(url, start, end) {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', url, false);
+      xhr.setRequestHeader('Range', `bytes=${start}-${end}`);
+      xhr.overrideMimeType('text/plain; charset=x-user-defined');
+      xhr.send(null);
+      if (xhr.status !== 200 && xhr.status !== 206) {
+        throw new Error(`HTTP ${xhr.status} reading ${url}`);
+      }
+      const text = xhr.responseText;
+      const out = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i) & 0xff;
+      return out;
+    }
+
+    function readLazyChunk(url, fileSize, chunkIdx) {
+      const key = url + '@' + chunkIdx;
+      const hit = bwChunkCache.get(key);
+      if (hit) {
+        bwChunkCache.delete(key);
+        bwChunkCache.set(key, hit);
+        return hit;
+      }
+      const start = chunkIdx * BW_CHUNK_SIZE;
+      const end = Math.min(fileSize - 1, start + BW_CHUNK_SIZE - 1);
+      const data = fetchRangeSync(url, start, end);
+      if (bwChunkCache.size >= BW_MAX_CACHED_CHUNKS) {
+        const oldest = bwChunkCache.keys().next().value;
+        bwChunkCache.delete(oldest);
+      }
+      bwChunkCache.set(key, data);
+      return data;
+    }
+
+    function createRangeLazyFile(dir, name, url, fileSize) {
+      const full = dir + '/' + name;
+      FS.writeFile(full, new Uint8Array(0));
+      const node = FS.lookupPath(full).node;
+      node.usedBytes = fileSize;
+      node.timestamp = Date.now();
+      const origNodeOps = node.node_ops;
+      node.node_ops = Object.assign({}, origNodeOps, {
+        getattr(n) {
+          return {
+            dev: 1, ino: n.id, mode: n.mode, nlink: 1, uid: 0, gid: 0, rdev: 0,
+            size: fileSize, atime: new Date(n.timestamp), mtime: new Date(n.timestamp),
+            ctime: new Date(n.timestamp), blksize: 4096, blocks: Math.ceil(fileSize / 4096)
+          };
+        },
+        setattr(_n, _attr) {}
+      });
+      node.stream_ops = {
+        llseek(stream, offset, whence) {
+          let pos = offset;
+          if (whence === 1) pos += stream.position;
+          else if (whence === 2) pos += fileSize;
+          if (pos < 0) throw new FS.ErrnoError(28);
+          return pos;
+        },
+        read(stream, buffer, offset, length, position) {
+          if (position >= fileSize || length <= 0) return 0;
+          const avail = Math.min(length, fileSize - position);
+          let copied = 0;
+          while (copied < avail) {
+            const cur = position + copied;
+            const chunkIdx = Math.floor(cur / BW_CHUNK_SIZE);
+            const inChunk = cur - chunkIdx * BW_CHUNK_SIZE;
+            const chunk = readLazyChunk(url, fileSize, chunkIdx);
+            const take = Math.min(avail - copied, chunk.length - inChunk);
+            if (take <= 0) break;
+            buffer.set(chunk.subarray(inChunk, inChunk + take), offset + copied);
+            copied += take;
+          }
+          return copied;
+        },
+        write() { throw new FS.ErrnoError(30); },
+        mmap(stream, length, position) {
+          const ptr = _malloc(length);
+          const view = HEAPU8.subarray(ptr, ptr + length);
+          this.read(stream, view, 0, length, position);
+          return { ptr, allocated: true };
+        }
+      };
+      return node;
+    }
+
+    // Mount local game directories lazily when served by web/serve.py
+    async function mountLocalServerGames() {
+      try {
+        const resp = await fetch('/api/games', { cache: 'no-store' });
+        if (!resp.ok) return;
+        const info = await resp.json();
+        let mountedAny = false;
+        for (const key of ['em1', 'em2']) {
+          const entry = info[key];
+          if (!entry || !entry.files || entry.files.length === 0) continue;
+          const base = '/game/' + key;
+          ensureDir(base);
+          let count = 0;
+          for (const item of entry.files) {
+            const rel = Array.isArray(item) ? item[0] : item;
+            const size = Array.isArray(item) ? item[1] : 0;
+            const norm = rel.replace(/\\/g, '/').replace(/^\/+/, '');
+            const full = base + '/' + norm;
+            const slash = full.lastIndexOf('/');
+            const dir = full.slice(0, slash);
+            const name = full.slice(slash + 1);
+            ensureDir(dir);
+            try { FS.unlink(full); } catch (e) {}
+            const url = '/local-' + key + '/' + norm.split('/').map(encodeURIComponent).join('/');
+            createRangeLazyFile(dir, name, url, size);
+            count++;
+          }
+          window.__bwMountedQueue.push(base);
+          mountedAny = true;
+          console.log(`[Blotworx Web] Mounted ${key.toUpperCase()} (${count} range-streamed files) at ${base}`);
+        }
+        if (mountedAny) {
+          const tags = [info.em1?.files?.length ? 'EM1' : null, info.em2?.files?.length ? 'EM2' : null].filter(Boolean).join(' + ');
+          setStatus(`<strong>READY</strong> ${tags} (WebGL2)`);
+          showToast(`Mounted local ${tags} game files (on-demand streaming)`);
+        }
+      } catch (e) {
+        console.error('[Blotworx Web] Local server game mount error:', e);
+        showToast('Mount error: ' + e);
+      }
+    }
+
+    // Client-side folder picker mount (works with zero backend!)
+    async function mountBrowserFileList(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+
+      // Normalize relative paths and detect EM1 vs EM2
+      const entries = files.map(f => ({
+        file: f,
+        rel: (f.webkitRelativePath || f.name).replace(/\\/g, '/')
+      }));
+      const lowerPaths = entries.map(e => e.rel.toLowerCase());
+      const isEm1 = lowerPaths.some(p => p.includes('startscreen.gfx')) || lowerPaths.some(p => p.endsWith('.level'));
+      const isEm2 = lowerPaths.some(p => p.endsWith('dem2.exe') || p.endsWith('.lvlc') || p.includes('configfiles.ini'));
+      const gameKey = isEm1 ? 'em1' : (isEm2 ? 'em2' : 'em1');
+      const base = '/game/' + gameKey;
+
+      // Strip leading folder prefix (up to DATA/files/ or root folder)
+      let stripPrefix = '';
+      const dataFilesMatch = entries.find(e => e.rel.toLowerCase().includes('/data/files/'));
+      if (dataFilesMatch) {
+        const idx = dataFilesMatch.rel.toLowerCase().indexOf('/data/files/');
+        stripPrefix = dataFilesMatch.rel.slice(0, idx + '/data/files/'.length);
+      } else {
+        const firstSlash = entries[0].rel.indexOf('/');
+        if (firstSlash >= 0) stripPrefix = entries[0].rel.slice(0, firstSlash + 1);
+      }
+
+      // Stage metadata & core files first, cap total in-memory copy to keep WASM RAM healthy
+      const MAX_BYTES = 700 * 1024 * 1024;
+      let totalBytes = 0;
+      let written = 0;
+      let skipped = 0;
+
+      // Prioritize non-movie, small config/level/UI/core pack files first
+      entries.sort((a, b) => {
+        const prio = (p) => {
+          const l = p.toLowerCase();
+          if (l.endsWith('.bik') || l.endsWith('.bnk') || l.endsWith('.wem') || l.endsWith('.caf')) return 3;
+          if (l.endsWith('.pak')) {
+            if (l.includes('levels.pak') || l.includes('english') || l.includes('shared') || l.includes('mickey') || l.includes('dbc') || l.includes('ysl') || l.includes('title') || l.includes('main_menu')) return 1;
+            return 2;
+          }
+          return 0;
+        };
+        return prio(a.rel) - prio(b.rel) || a.file.size - b.file.size;
+      });
+
+      showToast(`Mounting ${gameKey.toUpperCase()} folder (${entries.length} files)…`, 10000);
+      setStatus(`<strong>MOUNTING</strong> ${gameKey.toUpperCase()}…`);
+
+      for (const entry of entries) {
+        let rel = entry.rel;
+        if (stripPrefix && rel.toLowerCase().startsWith(stripPrefix.toLowerCase())) {
+          rel = rel.slice(stripPrefix.length);
+        }
+        rel = rel.replace(/^\/+/, '');
+        if (!rel) continue;
+        if (totalBytes + entry.file.size > MAX_BYTES) {
+          skipped++;
+          continue;
+        }
+        const buf = new Uint8Array(await entry.file.arrayBuffer());
+        writeVirtualFile(base + '/' + rel, buf);
+        totalBytes += buf.byteLength;
+        written++;
+      }
+
+      window.__bwMountedQueue.push(base);
+      const mb = (totalBytes / (1024 * 1024)).toFixed(1);
+      setStatus(`<strong>READY</strong> ${gameKey.toUpperCase()} (${mb} MB)`);
+      showToast(`Mounted ${gameKey.toUpperCase()}: ${written} files (${mb} MB)` + (skipped ? ` · ${skipped} optional large packs deferred` : ''));
+    }
+
+    window.blotworxOpenFolderPicker = function(_hint) {
+      folderInput.value = '';
+      folderInput.click();
+    };
+
+    document.getElementById('btn-mount').addEventListener('click', () => {
+      window.blotworxOpenFolderPicker('auto');
+    });
+
+    document.getElementById('btn-fullscreen').addEventListener('click', () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    });
+
+    folderInput.addEventListener('change', (e) => {
+      mountBrowserFileList(e.target.files);
+    });
+
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.add('active');
+    });
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) dropOverlay.classList.remove('active');
+    });
+    window.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dropOverlay.classList.remove('active');
+      if (e.dataTransfer?.files?.length) {
+        mountBrowserFileList(e.dataTransfer.files);
+      }
+    });
+
+    window.onBlotworxWasmReady = function() {
+      loaderBar.style.width = '100%';
+      setTimeout(() => loaderOverlay.classList.add('hidden'), 180);
+      setStatus('<strong>WEBGL2</strong> Ready');
+      mountLocalServerGames();
+    };
+
+    var Module = {
+      canvas: document.getElementById('canvas'),
+      print: (text) => console.log(text),
+      printErr: (text) => console.error(text),
+      instantiateWasm: (imports, receiveInstance) => {
+        const stubModule = new Proxy({}, {
+          get: (_target, prop) => (..._args) => {
+            console.warn('[Blotworx Web] Unused wbindgen stub called:', String(prop));
+            return 0;
+          }
+        });
+        imports['__wbindgen_placeholder__'] = stubModule;
+        imports['__wbindgen_externref_xform__'] = stubModule;
+        const wasmUrl = 'blotworx.wasm';
+        fetch(wasmUrl)
+          .then(r => r.arrayBuffer())
+          .then(bytes => WebAssembly.instantiate(bytes, imports))
+          .then(output => receiveInstance(output.instance, output.module))
+          .catch(err => {
+            console.error('[Blotworx Web] WASM instantiate failed:', err);
+            loaderMsg.textContent = 'WASM load error: ' + err;
+          });
+        return {};
+      },
+      setStatus: (text) => {
+        if (!text) return;
+        loaderMsg.textContent = text;
+        const m = text.match(/\((\d+)\/(\d+)\)/);
+        if (m) {
+          const pct = Math.min(95, Math.round((parseInt(m[1], 10) / parseInt(m[2], 10)) * 95));
+          loaderBar.style.width = pct + '%';
+        }
+      },
+      monitorRunDependencies: (left) => {
+        if (left > 0) loaderBar.style.width = '45%';
+      }
+    };
+  </script>
+  <script async src="blotworx.js"></script>
+</body>
+</html>

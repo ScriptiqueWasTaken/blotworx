@@ -7,6 +7,8 @@ use std::sync::{Arc,Mutex};
 pub(crate) struct Frame<'a> {
     pub view:&'a [f32;16],pub projection:&'a [f32;16],pub eye:[f32;3],
     pub viewport:[i32;4],pub lights:&'a [GpuLight],
+    pub hdr_mode: u32,
+    pub reflections: f32,
 }
 pub(crate) type Shared=Arc<Mutex<dyn Backend>>;
 pub(crate) trait Backend:std::fmt::Debug+Send {

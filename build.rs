@@ -3,19 +3,33 @@ fn main() {
     println!("cargo:rerun-if-changed=src/blotworx/d3d9_translate_bridge.cpp");
     println!("cargo:rerun-if-changed=3ds/c3d_bridge.c");
     println!("cargo:rerun-if-changed=3ds/vshader.pica");
+    println!("cargo:rerun-if-changed=web/emscripten_bridge.c");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let android = target_os == "android";
     let horizon = target_os == "horizon";
-    if android {
-        println!("cargo:rustc-cdylib-link-arg=-Wl,-z,max-page-size=16384");
+    let emscripten = target_os == "emscripten";
+    if android || emscripten {
+        if android {
+            println!("cargo:rustc-cdylib-link-arg=-Wl,-z,max-page-size=16384");
+        }
         cc::Build::new().cpp(true).std("c++17").opt_level(2)
             .define("MOJOSHADER_NO_VERSION_INCLUDE", None)
             .include("third_party/mojoshader").file("src/blotworx/d3d9_translate_bridge.cpp")
             .compile("blotworx_shader_bridge");
     }
+    if emscripten {
+        cc::Build::new()
+            .std("gnu11")
+            .opt_level(2)
+            .warnings(false)
+            .file("web/emscripten_bridge.c")
+            .compile("blotworx_web_bridge");
+    }
     if !horizon {
         let mut shaders = cc::Build::new();
-        if android {
+        if emscripten {
+            shaders.std("gnu99").define("alloca", Some("__builtin_alloca"));
+        } else if android {
             shaders.std("c99");
         } else {
             shaders.cpp(true).std("c++17").file("src/blotworx/d3d9_translate_bridge.cpp");
@@ -78,12 +92,15 @@ fn main() {
     build
         .include("third_party/box3d/include")
         .include("third_party/box3d/src")
-        .std("c17")
+        .std(if emscripten { "gnu17" } else { "c17" })
         .opt_level(2)
         .define("NDEBUG", None)
         .define("BOX3D_DISABLE_AVX2", None)
         .warnings(false)
         .file("src/blotworx/box3d_bridge.c");
+    if emscripten {
+        build.define("_POSIX_C_SOURCE", Some("200809L"));
+    }
     let mut sources: Vec<_> = std::fs::read_dir("third_party/box3d/src")
         .unwrap()
         .flatten()
@@ -98,6 +115,9 @@ fn main() {
         build.flag("/fp:precise");
     } else {
         build.flag_if_supported("-ffp-contract=off");
+        if emscripten {
+            build.flag("-msimd128").flag("-msse2");
+        }
         if horizon {
             build.flag_if_supported("-Wno-incompatible-pointer-types");
         }

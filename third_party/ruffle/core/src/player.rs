@@ -2314,6 +2314,32 @@ impl Player {
         })
     }
 
+    /// Refresh a host-provided bitmap in a loaded child movie.
+    pub fn update_child_bitmap(
+        &mut self,
+        movie_name: &str,
+        id: u16,
+        bitmap: ruffle_render::bitmap::Bitmap<'_>,
+        region: ruffle_render::bitmap::PixelRegion,
+    ) -> Result<bool, ruffle_render::error::Error> {
+        use ruffle_render::bitmap::BitmapSource;
+        self.mutate_with_update_context(|context| {
+            let libraries = context.library.known_movies()
+                .filter(|movie| movie.url().rsplit('/').next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(movie_name)))
+                .filter_map(|movie| context.library.library_for_movie(movie));
+            let mut updated = false;
+            for library in libraries {
+                let Some(handle) = (crate::library::MovieLibrarySource { library })
+                    .bitmap_handle(id, context.renderer) else { continue };
+                context.renderer.update_texture(&handle, bitmap.clone(), region)?;
+                updated = true;
+            }
+            *context.needs_render |= updated;
+            Ok(updated)
+        })
+    }
+
     /// Runs the closure `f` with an `UpdateContext`.
     /// This takes cares of populating the `UpdateContext` struct, avoiding borrow issues.
     pub fn mutate_with_update_context<F, R>(&mut self, f: F) -> R

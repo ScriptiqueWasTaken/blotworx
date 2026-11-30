@@ -232,11 +232,15 @@ pub struct GpuDrawCommand {
     pub(crate) source_attributes: Option<Result<std::sync::Arc<crate::nif_vertex_attributes::Source>,String>>,
     pub(crate) projected_shadow: bool,
     pub(crate) skybox: bool,
+    /// Scene-graph override for CPU visibility tests. Authored hide state
+    /// and GPU clipping still apply.
+    pub(crate) force_scene_visible: bool,
     pub extra_uvs: Option<Arc<std::collections::BTreeMap<u32, Arc<Vec<[f32; 2]>>>>>,
     /// Original mesh NiAVObject world-bound center for pinned projection.
     /// Missing bounds must not be replaced with the entity origin or an AABB.
     pub projection_bound: Option<[f32; 3]>,
     pub material_registers: Option<[[f32; 4]; 7]>,
+    pub(crate) shader_uv_transforms: Option<Arc<std::collections::BTreeMap<u32, crate::nif_textures::UvTransform>>>,
     pub material_indirect: Option<[[i32; 3]; 6]>,
     /// Immutable after publication in the common render path. Sharing this
     /// list keeps per-frame draw-command snapshots from allocating one small
@@ -304,6 +308,7 @@ impl GpuDrawCommand {
         self.shader_time = None;
         self.projection_bound = None;
         self.material_registers = None;
+        self.shader_uv_transforms = None;
         self.material_indirect = None;
         self.preview = None;
         self.uv_transform = None;
@@ -534,10 +539,14 @@ pub unsafe fn upload_gpu_texture(
         return None;
     }
     // Every RGBA8 source byte is preserved at upload. If alpha is uniformly
-    // opaque, RGB8 storage is exactly equivalent: sampling an absent alpha
-    // channel returns 1.0, identical to the authored 255/255 value.
+    // opaque, RGB8 storage is equivalent on desktop OpenGL; WebGL2 / GLES3
+    // forbids pairing internalformat RGB8 with pixel format RGBA (GL_INVALID_OPERATION).
     let (opaque, _, _) = texture_storage_estimate(rgba, width, height);
-    let storage_format = if opaque { glow::RGB8 } else { glow::RGBA8 };
+    let storage_format = if opaque && !cfg!(any(target_os = "android", target_os = "emscripten")) {
+        glow::RGB8
+    } else {
+        glow::RGBA8
+    };
 
     gl.tex_image_2d(
         glow::TEXTURE_2D,
@@ -737,18 +746,18 @@ struct MaterialGpuProgram {
     clip_matrix: Option<glow::UniformLocation>,
     shadow_image: Option<glow::UniformLocation>,
     clip_image: Option<glow::UniformLocation>,
-    uv_sets: Option<glow::UniformLocation>,
+    uv_sets: [Option<glow::UniformLocation>; 8],
     projection_bound: Option<glow::UniformLocation>,
     scene_rect: Option<glow::UniformLocation>,
-    indirect: Option<glow::UniformLocation>,
+    indirect: [Option<glow::UniformLocation>; 6],
     indirect_override: Option<glow::UniformLocation>,
-    colors: Option<glow::UniformLocation>,
-    constants: Option<glow::UniformLocation>,
+    colors: [Option<glow::UniformLocation>; 3],
+    constants: [Option<glow::UniformLocation>; 4],
     program: glow::Program,
     model_view: Option<glow::UniformLocation>,
     mvp: Option<glow::UniformLocation>,
-    uv: Option<glow::UniformLocation>,
-    texture: Option<glow::UniformLocation>,
+    uv: [Option<glow::UniformLocation>; 8],
+    texture: [Option<glow::UniformLocation>; 8],
 }
 #[derive(Clone)]
 struct PreparedMaterial {
@@ -789,20 +798,20 @@ pub struct RenderWork {
     pub gpu_timing_error: Option<String>,
     pub frames: u64,
     pub native_draws: usize,
-    pub fallback_draws: usize,
+    pub fixed_function_draws: usize,
     pub shadow_pass_frames: u64,
     pub skipped_shadow_pass_frames: u64,
     pub shadow_caster_draws: u64,
     pub rejected_shadow_casters: u64,
     pub submission_total_ms: f64,
     pub submission_max_ms: f64,
-    pub fallback_materials: std::collections::BTreeMap<String, usize>,
+    pub uncompiled_materials: std::collections::BTreeMap<String, usize>,
     pub rejected_main_draws: usize,
     pub rejected_main_draws_total: u64,
     pub early_rejected_draws: usize,
     pub early_rejected_draws_total: u64,
     pub submitted_native_draws: usize,
-    pub submitted_fallback_draws: usize,
+    pub submitted_fixed_draws: usize,
 }
 unsafe fn read_probe_pixel(gl:&glow::Context,p:[i32;2])->[f32;4]{
  let mut rgba=[0f32;4];let bytes=std::slice::from_raw_parts_mut(rgba.as_mut_ptr()as *mut u8,16);gl.read_pixels(p[0],p[1],1,1,glow::RGBA,glow::FLOAT,glow::PixelPackData::Slice(Some(bytes)));rgba
@@ -825,6 +834,7 @@ pub struct GpuViewportCache {
     scene_color: Option<(glow::Texture, [i32; 2])>,
     gpu_timing: super::gpu_timing::Pool,
     model_shadow_pass: Option<Result<super::model_shadow::Pass, String>>,
+    model_shadow_receiver: Option<Result<super::model_shadow::ReceiverPass, String>>,
     volume_shadow_pass: Option<Result<super::volume_shadow::Pass, String>>,
     uv_buffers: HashMap<usize, (std::sync::Weak<Vec<[f32; 2]>>, glow::NativeBuffer)>,
     index_buffers: HashMap<usize, IndexBuffer>,
@@ -847,6 +857,7 @@ pub struct GpuViewportCache {
     pub u_lighting_mode: glow::UniformLocation,
     pub u_mesh_light_vp: glow::UniformLocation,
     pub u_shadow_map_loc: glow::UniformLocation,
+    pub u_has_shadow_map: Option<glow::UniformLocation>,
 
     pub shadow_fbo: Option<glow::NativeFramebuffer>,
     /// Frame counter and the light matrix the legacy shadow map was last drawn with.
@@ -921,7 +932,9 @@ pub unsafe fn validate_material_gpu(gl: &glow::Context) -> anyhow::Result<()> {
     );
     gl.viewport(0, 0, 4, 4);
     gl.disable(glow::SCISSOR_TEST);
-    gl.disable(glow::FRAMEBUFFER_SRGB);
+    if !cfg!(target_os = "emscripten") {
+        gl.disable(glow::FRAMEBUFFER_SRGB);
+    }
     gl.front_face(glow::CCW);
     gl.color_mask(true, true, true, true);
     gl.clear_color(0., 0., 0., 0.);
@@ -944,7 +957,9 @@ pub unsafe fn validate_material_gpu(gl: &glow::Context) -> anyhow::Result<()> {
         projection_bound: None,
         projected_shadow: false,
         skybox: false,
+        force_scene_visible: false,
         material_registers: None,
+        shader_uv_transforms: None,
         material_indirect: None,
         material_images: Arc::new(vec![]),
         baked: false,
@@ -1304,6 +1319,7 @@ pub unsafe fn validate_material_gpu(gl: &glow::Context) -> anyhow::Result<()> {
         projection: [0., 0., 0., 0.5, 0., 0., 0., 0.5, 0., 0., 0., 0.],
         clip: [0., 0., 0., 0.5, 0., 0., 0., 0.5, 0., 0., 0., 0.],
         casters: vec![],
+        world_receivers: None,
     };
     shadow_pass.begin(gl, &shadow_frame);
     shadow_pass.model(gl, &identity);
@@ -1472,18 +1488,18 @@ impl GpuViewportCache {
                     clip_matrix: gl.get_uniform_location(program, "bw_clip_matrix"),
                     shadow_image: gl.get_uniform_location(program, "bw_shadow_image"),
                     clip_image: gl.get_uniform_location(program, "bw_clip_image"),
-                    uv_sets: gl.get_uniform_location(program, "u_tex_uv_set[0]"),
+                    uv_sets: std::array::from_fn(|i| gl.get_uniform_location(program, &format!("u_tex_uv_set[{i}]"))),
                     projection_bound: gl.get_uniform_location(program, "bw_projection_bound"),
-                    indirect: gl.get_uniform_location(program, "bw_indirect[0]"),
+                    indirect: std::array::from_fn(|i| gl.get_uniform_location(program, &format!("bw_indirect[{i}]"))),
                     indirect_override: gl.get_uniform_location(program, "bw_indirect_override"),
                     scene_rect: gl.get_uniform_location(program, "bw_scene_rect"),
-                    colors: gl.get_uniform_location(program, "bt_colors[0]"),
-                    constants: gl.get_uniform_location(program, "bt_constants[0]"),
+                    colors: std::array::from_fn(|i| gl.get_uniform_location(program, &format!("bt_colors[{i}]"))),
+                    constants: std::array::from_fn(|i| gl.get_uniform_location(program, &format!("bt_constants[{i}]"))),
                     program,
                     model_view: gl.get_uniform_location(program, "u_model_view"),
                     mvp: gl.get_uniform_location(program, "u_mvp"),
-                    uv: gl.get_uniform_location(program, "u_tex_uv[0]"),
-                    texture: gl.get_uniform_location(program, "u_tex[0]"),
+                    uv: std::array::from_fn(|i| gl.get_uniform_location(program, &format!("u_tex_uv[{i}]"))),
+                    texture: std::array::from_fn(|i| gl.get_uniform_location(program, &format!("u_tex[{i}]"))),
                 })
                 .map_err(|e| {
                     log::error!("Material preview compilation failed: {e}");
@@ -1638,7 +1654,6 @@ impl GpuViewportCache {
             extra_uv_buffers,
         } = prepared;
         gl.use_program(Some(program.program));
-        let mut count = 0;
         if let Some(slot) = source.scene_color_slot {
             let unit = u32::from(slot);
             let mut rect = [0; 4];
@@ -1667,11 +1682,12 @@ impl GpuViewportCache {
             if *size == [w, h] {
                 gl.copy_tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, x, y, w, h);
             } else {
-                gl.copy_tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA, x, y, w, h, 0);
+                let copy_fmt = if cfg!(target_os = "emscripten") { glow::RGB } else { glow::RGBA };
+                gl.copy_tex_image_2d(glow::TEXTURE_2D, 0, copy_fmt, x, y, w, h, 0);
                 *size = [w, h];
             }
             gl.uniform_4_f32(program.scene_rect.as_ref(), x as f32, y as f32, w as f32, h as f32);
-            count = usize::from(slot) + 1;
+            gl.uniform_1_i32(program.texture[usize::from(slot)].as_ref(), i32::from(slot));
         }
         if let Some((matrices, images)) = projector {
             gl.uniform_matrix_4_f32_slice(program.shadow_matrix.as_ref(), false, &matrices[0]);
@@ -1691,14 +1707,32 @@ impl GpuViewportCache {
             i32::from(cmd.material_indirect.is_some()),
         );
         if let Some(matrices) = cmd.material_indirect.as_ref() {
-            gl.uniform_3_i32_slice(program.indirect.as_ref(), matrices.as_flattened());
+            for (i, row) in matrices.iter().enumerate() {
+                if let Some(loc) = program.indirect[i].as_ref() {
+                    gl.uniform_3_i32(Some(loc), row[0], row[1], row[2]);
+                }
+            }
         }
         if let Some(registers) = source.presentation_registers(cmd.material_registers.as_ref()) {
-            gl.uniform_4_f32_slice(program.colors.as_ref(), registers[..3].as_flattened());
-            gl.uniform_4_f32_slice(program.constants.as_ref(), registers[3..].as_flattened());
+            for i in 0..3 {
+                if let Some(loc) = program.colors[i].as_ref() {
+                    let c = registers[i];
+                    gl.uniform_4_f32(Some(loc), c[0], c[1], c[2], c[3]);
+                }
+            }
+            for i in 0..4 {
+                if let Some(loc) = program.constants[i].as_ref() {
+                    let c = registers[3 + i];
+                    gl.uniform_4_f32(Some(loc), c[0], c[1], c[2], c[3]);
+                }
+            }
         }
         gl.uniform_matrix_4_f32_slice(program.mvp.as_ref(), false, mvp);
-        gl.uniform_1_i32_slice(program.uv_sets.as_ref(), uv_sets);
+        for (i, &set) in uv_sets.iter().enumerate() {
+            if let Some(loc) = program.uv_sets[i].as_ref() {
+                gl.uniform_1_i32(Some(loc), set);
+            }
+        }
         if let Some([s, t, depth]) = *projection_bound {
             gl.uniform_3_f32(program.projection_bound.as_ref(), s, t, depth);
         }
@@ -1707,18 +1741,17 @@ impl GpuViewportCache {
             false,
             &mat4_mul(view, &cmd.trans_mat),
         );
-        let mut matrices = [0f32; 72];
         for &(slot, texture, sampler, matrix) in textures {
             gl.active_texture(glow::TEXTURE0 + slot as u32);
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
             gl.bind_sampler(slot as u32, Some(sampler));
-            let start = slot as usize * 9;
-            matrices[start..start + 9].copy_from_slice(&matrix);
-            count = count.max(slot as usize + 1);
-        }
-        if count > 0 {
-            gl.uniform_matrix_3_f32_slice(program.uv.as_ref(), false, &matrices[..count * 9]);
-            gl.uniform_1_i32_slice(program.texture.as_ref(), &[0, 1, 2, 3, 4, 5, 6, 7][..count]);
+            let idx = slot as usize;
+            if let Some(loc) = program.uv[idx].as_ref() {
+                gl.uniform_matrix_3_f32_slice(Some(loc), false, &matrix);
+            }
+            if let Some(loc) = program.texture[idx].as_ref() {
+                gl.uniform_1_i32(Some(loc), slot as i32);
+            }
         }
         if source.depth_test {
             gl.enable(glow::DEPTH_TEST);
@@ -1860,10 +1893,14 @@ impl GpuViewportCache {
             uniform bool u_modulate_vertex_color;
             uniform bool u_baked;
             uniform sampler2D u_shadow_map;
+            uniform bool u_has_shadow_map;
 
             out vec4 FragColor;
 
             float calc_shadow(vec4 shadow_pos, vec3 N, vec3 L) {
+                if (!u_has_shadow_map) {
+                    return 1.0;
+                }
                 vec3 proj = shadow_pos.xyz / shadow_pos.w;
                 proj = proj * 0.5 + 0.5;
                 if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) {
@@ -2028,6 +2065,7 @@ impl GpuViewportCache {
         let u_lighting_mode = gl.get_uniform_location(mesh_program, "u_lighting_mode")?;
         let u_mesh_light_vp = gl.get_uniform_location(mesh_program, "u_light_vp")?;
         let u_shadow_map_loc = gl.get_uniform_location(mesh_program, "u_shadow_map")?;
+        let u_has_shadow_map = gl.get_uniform_location(mesh_program, "u_has_shadow_map");
 
         let vs_line_src = r#"
             #version 330 core
@@ -2139,6 +2177,7 @@ impl GpuViewportCache {
             scene_color: None,
             gpu_timing: Default::default(),
             model_shadow_pass: None,
+            model_shadow_receiver: None,
             volume_shadow_pass: None,
             mesh_program,
             mesh_surface_uniforms: super::surface_lighting::Uniforms::load(gl, mesh_program),
@@ -2157,6 +2196,7 @@ impl GpuViewportCache {
             u_lighting_mode,
             u_mesh_light_vp,
             u_shadow_map_loc,
+            u_has_shadow_map,
 
             shadow_fbo,
             shadow_age: 0,
@@ -2240,6 +2280,9 @@ impl GpuViewportCache {
             if let Some(Ok(pass)) = self.model_shadow_pass.take() {
                 pass.destroy(gl);
             }
+            if let Some(Ok(pass)) = self.model_shadow_receiver.take() {
+                pass.destroy(gl);
+            }
             for (_, sampler) in self.material_samplers.drain() {
                 gl.delete_sampler(sampler);
             }
@@ -2262,6 +2305,11 @@ impl GpuViewportCache {
             std::num::NonZeroU32::new(gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING) as u32)
                 .map(glow::NativeFramebuffer);
         gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        let depth_type = if cfg!(any(target_os = "android", target_os = "emscripten")) {
+            glow::UNSIGNED_INT
+        } else {
+            glow::FLOAT
+        };
         gl.tex_image_2d(
             glow::TEXTURE_2D,
             0,
@@ -2270,34 +2318,38 @@ impl GpuViewportCache {
             2048,
             0,
             glow::DEPTH_COMPONENT,
-            glow::FLOAT,
+            depth_type,
             glow::PixelUnpackData::Slice(None),
         );
+        let depth_filter = if cfg!(any(target_os = "android", target_os = "emscripten")) {
+            glow::NEAREST as i32
+        } else {
+            glow::LINEAR as i32
+        };
         gl.tex_parameter_i32(
             glow::TEXTURE_2D,
             glow::TEXTURE_MIN_FILTER,
-            glow::LINEAR as i32,
+            depth_filter,
         );
         gl.tex_parameter_i32(
             glow::TEXTURE_2D,
             glow::TEXTURE_MAG_FILTER,
-            glow::LINEAR as i32,
+            depth_filter,
         );
-        gl.tex_parameter_i32(
-            glow::TEXTURE_2D,
-            glow::TEXTURE_WRAP_S,
-            glow::CLAMP_TO_BORDER as i32,
-        );
-        gl.tex_parameter_i32(
-            glow::TEXTURE_2D,
-            glow::TEXTURE_WRAP_T,
-            glow::CLAMP_TO_BORDER as i32,
-        );
-        gl.tex_parameter_f32_slice(
-            glow::TEXTURE_2D,
-            glow::TEXTURE_BORDER_COLOR,
-            &[1.0, 1.0, 1.0, 1.0],
-        );
+        let shadow_wrap = if cfg!(any(target_os = "android", target_os = "emscripten")) {
+            glow::CLAMP_TO_EDGE as i32
+        } else {
+            glow::CLAMP_TO_BORDER as i32
+        };
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, shadow_wrap);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, shadow_wrap);
+        if !cfg!(any(target_os = "android", target_os = "emscripten")) {
+            gl.tex_parameter_f32_slice(
+                glow::TEXTURE_2D,
+                glow::TEXTURE_BORDER_COLOR,
+                &[1.0, 1.0, 1.0, 1.0],
+            );
+        }
         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
         gl.framebuffer_texture_2d(
             glow::FRAMEBUFFER,
@@ -2306,7 +2358,11 @@ impl GpuViewportCache {
             Some(texture),
             0,
         );
-        gl.draw_buffer(glow::NONE);
+        if cfg!(any(target_os = "android", target_os = "emscripten")) {
+            gl.draw_buffers(&[glow::NONE]);
+        } else {
+            gl.draw_buffer(glow::NONE);
+        }
         gl.read_buffer(glow::NONE);
         let complete = gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
         gl.bind_framebuffer(glow::FRAMEBUFFER, previous_framebuffer);
@@ -2601,13 +2657,25 @@ pub(crate) fn render_viewport(
         primary_dir[2] / l_dir_len,
     ];
 
+    let shadow_center = vp
+        .camera_override
+        .as_ref()
+        .map(|cam| {
+            let fwd = [-cam.view[2], -cam.view[6], -cam.view[10]];
+            [
+                cam.eye[0] + fwd[0] * 12.0,
+                cam.eye[1] + fwd[1] * 12.0,
+                cam.eye[2] + fwd[2] * 12.0,
+            ]
+        })
+        .unwrap_or(vp.camera_target);
     let l_pos = [
-        vp.camera_target[0] - l_dir[0] * 150.0,
-        vp.camera_target[1] - l_dir[1] * 150.0,
-        vp.camera_target[2] - l_dir[2] * 150.0,
+        shadow_center[0] - l_dir[0] * 150.0,
+        shadow_center[1] - l_dir[1] * 150.0,
+        shadow_center[2] - l_dir[2] * 150.0,
     ];
     let shadow_up=if vp.surfaces.mode!=0&&l_dir[1].abs()>0.98{[0.,0.,1.]}else{[0.,1.,0.]};
-    let l_view = look_at_matrix(l_pos, vp.camera_target, shadow_up);
+    let l_view = look_at_matrix(l_pos, shadow_center, shadow_up);
     let shadow_sz = (vp.distance * 1.5).clamp(40.0, 600.0);
     let l_proj = ortho_matrix(-shadow_sz, shadow_sz, -shadow_sz, shadow_sz, 1.0, 800.0);
     let mut light_vp = mat4_mul(&l_proj, &l_view);
@@ -2650,6 +2718,7 @@ pub(crate) fn render_viewport(
                                 *cache_guard = Some(c);
                                 cache_guard.as_mut().unwrap()
                             } else {
+                                log::error!("GpuViewportCache::init(gl) returned None; skipping 3D viewport pass");
                                 return;
                             }
                         }
@@ -2740,7 +2809,7 @@ pub(crate) fn render_viewport(
                         .iter().enumerate()
                         .map(|(index,cmd)| {
                             if native_managed.as_ref().is_some_and(|managed|managed[index].0&&!managed[index].1) {return false;}
-                            if !view_culling || cmd.indices.is_empty() || cmd.v_data.is_empty() {
+                            if !view_culling || cmd.force_scene_visible || cmd.indices.is_empty() || cmd.v_data.is_empty() {
                                 return false;
                             }
                             if cmd
@@ -2796,7 +2865,7 @@ pub(crate) fn render_viewport(
                             if *early {
                                 return true;
                             }
-                            if !view_culling || cmd.indices.is_empty() || cmd.v_data.is_empty() {
+                            if !view_culling || cmd.force_scene_visible || cmd.indices.is_empty() || cmd.v_data.is_empty() {
                                 return false;
                             }
                             if let Some(prepared) = prepared {
@@ -2865,12 +2934,12 @@ pub(crate) fn render_viewport(
                         rejected.iter().filter(|&&rejected| rejected).count();
                     work.rejected_main_draws_total += work.rejected_main_draws as u64;
                     work.submitted_native_draws = 0;
-                    work.submitted_fallback_draws = 0;
+                    work.submitted_fixed_draws = 0;
                     work.native_draws = prepared_materials
                         .iter()
                         .filter(|prepared| prepared.is_some())
                         .count();
-                    work.fallback_draws = draw_commands
+                    work.fixed_function_draws = draw_commands
                         .iter()
                         .zip(&prepared_materials)
                         .zip(&early_rejected)
@@ -2881,9 +2950,8 @@ pub(crate) fn render_viewport(
                                 && p.is_none()
                         })
                         .count();
-                    // per-material fallback reasons are diagnostics: rebuild them every 60 frames, not every frame
                     let diag_frame = pixel_probe.is_some() || work.frames % 60 == 1;
-                    if diag_frame {work.fallback_materials.clear();}
+                    if diag_frame {work.uncompiled_materials.clear();}
                     for ((cmd, prepared), early) in draw_commands.iter().take(if diag_frame {usize::MAX} else {0})
                         .zip(&prepared_materials)
                         .zip(&early_rejected)
@@ -2895,18 +2963,20 @@ pub(crate) fn render_viewport(
                         {
                             continue;
                         }
-                        let shader = cmd
+                        let Some(shader) = cmd
                             .material
                             .as_ref()
                             .and_then(|material| material.shader.as_deref())
-                            .unwrap_or("<shaderless>");
+                        else {
+                            continue;
+                        };
                         let reason = match &cmd.preview {
                             Some(Err(error)) => error.as_str(),
                             Some(Ok(_)) => "GPU resources unavailable",
                             None => "No native program",
                         };
                         let name = format!("{shader} (baked={}): {reason}", cmd.baked);
-                        *work.fallback_materials.entry(name).or_default() += 1;
+                        *work.uncompiled_materials.entry(name).or_default() += 1;
                     }
                     if needs_legacy_shadow {
                         work.shadow_pass_frames += 1;
@@ -2924,7 +2994,11 @@ pub(crate) fn render_viewport(
                     // The legacy shadow map only needs redrawing every other frame (the scene moves at
                     // 30 Hz); in between, sample it with the matrix it was drawn with.
                     cache.shadow_age = cache.shadow_age.wrapping_add(1);
-                    let refresh_shadow = enhanced_shadow || pixel_probe.is_some() || cache.shadow_vp.is_none() || cache.shadow_age % 2 == 0;
+                    let refresh_shadow = enhanced_shadow || pixel_probe.is_some()
+                        || cache.shadow_vp.is_none_or(|prev| {
+                            (prev[12] - light_vp[12]).abs() + (prev[13] - light_vp[13]).abs() > 0.05
+                        })
+                        || cache.shadow_age % 2 == 0;
                     let light_vp = if needs_legacy_shadow && !refresh_shadow {cache.shadow_vp.unwrap_or(light_vp)} else {light_vp};
                     if needs_legacy_shadow && refresh_shadow {cache.shadow_vp = Some(light_vp);}
                     if let (true, Some(sfbo), Some(_)) =
@@ -2956,7 +3030,7 @@ pub(crate) fn render_viewport(
                                 if let Some(Ok(source))=&cmd.preview {
                                     if !super::surface_lighting::eligible(source,cmd){continue;}
                                     let mvp = mat4_mul(&light_vp, &cmd.trans_mat);
-                                    if view_culling && cache.get_or_upload_mesh(gl, &cmd.v_data, &cmd.indices)
+                                    if view_culling && !cmd.force_scene_visible && cache.get_or_upload_mesh(gl, &cmd.v_data, &cmd.indices)
                                         .and_then(|mesh| mesh.bounds).is_some_and(|bounds| bounds.outside(&mvp))
                                     {
                                         work.rejected_shadow_casters += 1;
@@ -2980,7 +3054,7 @@ pub(crate) fn render_viewport(
                                 // This pass uses the linear shadow shader for every
                                 // caster. Reject only proven lateral separation in
                                 // its own light clip space, never main-camera culling.
-                                if view_culling
+                                if view_culling && !cmd.force_scene_visible
                                     && mesh_handle.bounds.is_some_and(|bounds| {
                                         bounds.outside(&mat4_mul(&light_vp, &cmd.trans_mat))
                                     })
@@ -3069,6 +3143,9 @@ pub(crate) fn render_viewport(
                         gl.active_texture(glow::TEXTURE1);
                         gl.bind_texture(glow::TEXTURE_2D, Some(stex));
                         gl.uniform_1_i32(Some(&cache.u_shadow_map_loc), 1);
+                        gl.uniform_1_i32(cache.u_has_shadow_map.as_ref(), 1);
+                    } else {
+                        gl.uniform_1_i32(cache.u_has_shadow_map.as_ref(), 0);
                     }
 
                     // Light group matching rules:
@@ -3114,24 +3191,65 @@ pub(crate) fn render_viewport(
                         });
                     }
                     let has_sky = !sky_opaque.is_empty() || !sky_blended.is_empty();
+                    let world_shadow = model_shadow.as_ref().zip(projector_images)
+                        .and_then(|(frame, images)| frame.world_receivers.map(|receivers| (frame, images[0], receivers)));
+                    let receiver_indices = world_shadow.map(|_| immediate.iter().copied()
+                        .filter(|&i| draw_commands[i].projected_shadow).collect::<Vec<_>>());
+                    enum Submission { Draw(usize), EndSky, WorldShadow }
                     let ordered_draws = sky_opaque.into_iter()
                         .chain(sky_blended.into_iter().map(|(index, _, _)| index))
-                        .map(Some)
-                        .chain(has_sky.then_some(None))
-                        .chain(immediate.into_iter().map(Some))
-                        .chain(blended.into_iter().map(|(index, _, _)| Some(index)));
+                        .map(Submission::Draw)
+                        .chain(has_sky.then_some(Submission::EndSky))
+                        .chain(immediate.into_iter().map(Submission::Draw))
+                        .chain(world_shadow.is_some().then_some(Submission::WorldShadow))
+                        .chain(blended.into_iter().map(|(index, _, _)| Submission::Draw(index)));
                     for draw in ordered_draws {
-                        let Some(draw_index) = draw else {
-                            // Keep depth within the sky pass. Level geometry
-                            // must start with a clear depth buffer.
-                            gl.depth_mask(true);
-                            gl.clear(glow::DEPTH_BUFFER_BIT);
-                            if let Some(pixel) = probe_pixel {
-                                let depth = read_probe_depth(gl, pixel);
-                                work.pixel_history.push(serde_json::json!({"stage":"skybox_depth_reset","depth":depth}));
-                                probe_previous_depth = Some(depth);
+                        let draw_index = match draw {
+                            Submission::Draw(index) => index,
+                            Submission::WorldShadow => {
+                                let (frame, image, receivers) = world_shadow.unwrap();
+                                let pass = cache.model_shadow_receiver.take().unwrap_or_else(|| super::model_shadow::ReceiverPass::new(gl));
+                                let mut report = model_shadow_report.lock().unwrap();
+                                report.receiver_draws = 0;
+                                let before = probe_pixel.map(|pixel| read_probe_pixel(gl, pixel));
+                                match &pass {
+                                    Ok(pass) => {
+                                        pass.begin(gl, &vp_mat, frame, receivers.maximum_y, image);
+                                        for &index in receiver_indices.as_deref().unwrap_or_default() {
+                                            let cmd = &draw_commands[index];
+                                            if let Some(mesh) = cache.get_or_upload_mesh(gl, &cmd.v_data, &cmd.indices) {
+                                                pass.model(gl, &cmd.trans_mat);
+                                                gl.bind_vertex_array(Some(mesh.vao));
+                                                gl.draw_elements(glow::TRIANGLES, mesh.index_count, glow::UNSIGNED_INT, 0);
+                                                report.receiver_draws += 1;
+                                            }
+                                        }
+                                        pass.finish(gl);
+                                        let error = gl.get_error();
+                                        if error != glow::NO_ERROR { report.error = Some(format!("Shadow receiver GL error {error:#x}")); }
+                                    }
+                                    Err(error) => report.error = Some(error.clone()),
+                                }
+                                cache.model_shadow_receiver = Some(pass);
+                                if let Some(pixel) = probe_pixel {
+                                    let rgba = read_probe_pixel(gl, pixel);
+                                    work.pixel_history.push(serde_json::json!({"stage":"player_shadow","before":before,"rgba":rgba}));
+                                    probe_previous = Some(rgba);
+                                }
+                                continue;
                             }
-                            continue;
+                            Submission::EndSky => {
+                                // Keep depth within the sky pass. Level geometry
+                                // must start with a clear depth buffer.
+                                gl.depth_mask(true);
+                                gl.clear(glow::DEPTH_BUFFER_BIT);
+                                if let Some(pixel) = probe_pixel {
+                                    let depth = read_probe_depth(gl, pixel);
+                                    work.pixel_history.push(serde_json::json!({"stage":"skybox_depth_reset","depth":depth}));
+                                    probe_previous_depth = Some(depth);
+                                }
+                                continue;
+                            }
                         };
                         let cmd = &draw_commands[draw_index];
                         let prepared = &prepared_materials[draw_index];
@@ -3139,18 +3257,19 @@ pub(crate) fn render_viewport(
                         if native_managed.as_ref().is_some_and(|managed|managed[draw_index].0) {
                             let result=cache.get_or_upload_mesh(gl,&cmd.v_data,&cmd.indices)
                                 .ok_or_else(||"Native material geometry upload failed".to_owned())
-                                .and_then(|mesh|unsafe {native_material.as_ref().unwrap().lock().unwrap().draw(gl,cmd,mesh,&super::native_material::Frame {view:&view_mat,projection:if cmd.skybox {&sky_proj_mat} else {&proj_mat},eye,viewport:[left,bottom,width,height],lights:&lights})});
+                                .and_then(|mesh| native_material.as_ref().unwrap().lock().unwrap().draw(gl,cmd,mesh,&super::native_material::Frame {view:&view_mat,projection:if cmd.skybox {&sky_proj_mat} else {&proj_mat},eye,viewport:[left,bottom,width,height],lights:&lights,hdr_mode:if hdr_target.is_some() { surfaces.mode } else { 0 },reflections:surfaces.reflections}));
                             match result {
                                 Ok(true)=>{
                                     work.platform_native_draws+=1;work.submitted_native_draws+=1;
                                     if prepared.is_none() {
-                                        work.native_draws+=1;work.fallback_draws=work.fallback_draws.saturating_sub(1);
+                                        work.native_draws+=1;work.fixed_function_draws=work.fixed_function_draws.saturating_sub(1);
                                     }
                                     if prepared.is_none() && diag_frame {
-                                        let shader=cmd.material.as_ref().and_then(|m|m.shader.as_deref()).unwrap_or("<shaderless>");
-                                        let reason=match &cmd.preview {Some(Err(e))=>e.as_str(),Some(Ok(_))=>"GPU resources unavailable",None=>"No native program"};
-                                        let key=format!("{shader} (baked={}): {reason}",cmd.baked);
-                                        if let Some(count)=work.fallback_materials.get_mut(&key){*count=count.saturating_sub(1);if *count==0 {work.fallback_materials.remove(&key);}}
+                                        if let Some(shader)=cmd.material.as_ref().and_then(|m|m.shader.as_deref()) {
+                                            let reason=match &cmd.preview {Some(Err(e))=>e.as_str(),Some(Ok(_))=>"GPU resources unavailable",None=>"No native program"};
+                                            let key=format!("{shader} (baked={}): {reason}",cmd.baked);
+                                            if let Some(count)=work.uncompiled_materials.get_mut(&key){*count=count.saturating_sub(1);if *count==0 {work.uncompiled_materials.remove(&key);}}
+                                        }
                                     }
                                     if let Some(pixel)=probe_pixel {let rgba=read_probe_pixel(gl,pixel);let depth=read_probe_depth(gl,pixel);work.pixel_history.push(serde_json::json!({"draw":draw_index,"skybox":cmd.skybox,"path":"platform_native","rgba":rgba,"depth":depth}));probe_previous=Some(rgba);probe_previous_depth=Some(depth);}
                                     continue;
@@ -3183,20 +3302,11 @@ pub(crate) fn render_viewport(
                         gl.depth_func(glow::LEQUAL);
                         gl.disable(glow::BLEND);
                         gl.blend_equation(glow::FUNC_ADD);
-                        // Shaderless Gamebryo surfaces still carry inherited
-                        // material/alpha properties. Keep custom shader state
-                        // separate from this legacy fallback.
-                        // EM2 Studio: effect surfaces (glows, light rays, smoke, the brush's paint card)
-                        // use custom shaders that fall back here; they blend by their NiAlphaProperty
-                        // too, and named additive effects with no alpha property add (black = clear).
+                        // Gamebryo fixed-function surfaces (NiTexturingProperty / NiAlphaProperty /
+                        // NiMaterialProperty) restore clean GL state and apply authored alpha flags.
                         if let Some(material) = cmd.material.as_ref()
                         {
-                            let name = format!("{} {}", material.shader.as_deref().unwrap_or(""), material.textures.first().map(|t| t.path.as_str()).unwrap_or(""));
-                            let lower = name.to_ascii_lowercase();
-                            let additive_name = ["additive", "_add_", "_add.", "halo", "lightray", "glow", "corona", "flare"].iter().any(|k| lower.contains(k));
-                            let flags = material.legacy_alpha_flags.filter(|flags| flags & 1 != 0)
-                                .or_else(|| additive_name.then_some(1 | (0 << 1) | (0 << 5)));
-                            if let Some(flags) = flags
+                            if let Some(flags) = material.legacy_alpha_flags.filter(|flags| flags & 1 != 0)
                             {
                                 if material.shader.is_some() { gl.depth_mask(false); }
                                 let factor = |value: u16| match value {
@@ -3414,12 +3524,12 @@ pub(crate) fn render_viewport(
                                 glow::UNSIGNED_INT,
                                 0,
                             );
-                            work.submitted_fallback_draws += 1;
+                            work.submitted_fixed_draws += 1;
                         }
                         if let Some(pixel)=probe_pixel {
                             let rgba=read_probe_pixel(gl,pixel);let depth=read_probe_depth(gl,pixel);
                             if probe_previous.is_none_or(|before|before.iter().zip(&rgba).any(|(a,b)|(a-b).abs()>1e-7)) || probe_previous_depth!=Some(depth) {
-                                work.pixel_history.push(serde_json::json!({"draw":draw_index,"path":"fallback","rgba":rgba,"depth":depth,"previous_depth":probe_previous_depth,
+                                work.pixel_history.push(serde_json::json!({"draw":draw_index,"path":"fixed_function","rgba":rgba,"depth":depth,"previous_depth":probe_previous_depth,
                                     "depth_test":true,"depth_write":true,"depth_func":glow::LEQUAL,"cull":backface_culling,"color":color,
                                     "shader":cmd.material.as_ref().and_then(|m|m.shader.as_deref()),"alpha_flags":alpha_flags,"alpha_reference":alpha_reference,
                                     "textures":cmd.material.as_ref().map(|m|m.textures.iter().map(|t|t.path.as_str()).collect::<Vec<_>>())}));
@@ -3477,18 +3587,48 @@ pub(crate) fn render_viewport(
                         let pass=cache.finish_pass.get_or_insert_with(||super::scene_finish::Pass::new(gl));
                         match pass{Ok(pass)=>{pass.draw(gl,[left,bottom,width,height],finish);work.finishing_frames+=1;work.finish_error=None;},Err(e)=>work.finish_error=Some(e.clone())}
                     }
-                    // EM2's own bloom + colour correction (pp_bloom / pp_colourcorrection), from the active render profile
-                    if let Some(params)=super::em2_post::get() {
-                        gl.bind_framebuffer(glow::FRAMEBUFFER,destination_framebuffer);
-                        match cache.em2_post.get_or_insert_with(||super::em2_post::Pass::new(gl)) {
-                            Ok(pass)=>pass.draw(gl,[left,bottom,width,height],params),
-                            Err(e)=>{work.finish_error=Some(format!("EM2 post: {e}"));}
+                    // EM2's own bloom + colour correction (pp_bloom / pp_colourcorrection) runs in Classic mode;
+                    // Classic+ and Remix resolve through the linear HDR scene_finish pass without double-stacking.
+                    if hdr_target.is_none() {
+                        if let Some(params)=super::em2_post::get() {
+                            gl.bind_framebuffer(glow::FRAMEBUFFER,destination_framebuffer);
+                            match cache.em2_post.get_or_insert_with(||super::em2_post::Pass::new(gl)) {
+                                Ok(pass)=>pass.draw(gl,[left,bottom,width,height],params),
+                                Err(e)=>{work.finish_error=Some(format!("EM2 post: {e}"));}
+                            }
                         }
                     }
                     if let Some(pixel)=probe_pixel {work.pixel_history.push(serde_json::json!({"stage":"resolve","rgba":read_probe_pixel(gl,pixel)}));}
                     let submission_ms = submission_started.elapsed().as_secs_f64() * 1000.;
                     work.submission_total_ms += submission_ms;
                     work.submission_max_ms = work.submission_max_ms.max(submission_ms);
+                    #[cfg(target_os = "emscripten")]
+                    if work.frames == 10 || work.frames == 61 {
+                        let baked_n = draw_commands.iter().filter(|d| d.baked).count();
+                        let ms_err = model_shadow_report.lock().ok().and_then(|r| r.error.clone());
+                        let vs_err = volume_shadow_report.lock().ok().and_then(|r| r.error.clone());
+                        eprintln!(
+                            "[web-render f={}] draws={} native={} fixed={} plat_native={} baked={} lights={} mode={:?} ms_err={:?} vs_err={:?} uncompiled={} plat_err={}",
+                            work.frames,
+                            draw_commands.len(),
+                            work.submitted_native_draws,
+                            work.submitted_fixed_draws,
+                            work.platform_native_draws,
+                            baked_n,
+                            lights.len(),
+                            lighting_mode,
+                            ms_err,
+                            vs_err,
+                            work.uncompiled_materials.len(),
+                            work.platform_native_errors.len(),
+                        );
+                        for (k, v) in work.uncompiled_materials.iter().take(5) {
+                            eprintln!("  [uncompiled x{v}] {k}");
+                        }
+                        for (k, v) in work.platform_native_errors.iter().take(5) {
+                            eprintln!("  [plat_err x{v}] {k}");
+                        }
+                    }
                     drop(work);
                     log::debug!(target:"blotworx_phase", "GPU scene draws end");
                     gl.enable(glow::DEPTH_TEST);
@@ -3613,6 +3753,74 @@ mod sampler_tests {
             glow::LINEAR_MIPMAP_LINEAR
         );
     }
+}
+
+/// Renders orthographic 3D NIF / particle UI effects (`REL 0x20f9a8..0x2107b8`) over an `egui` rect.
+#[cfg(not(target_os = "horizon"))]
+pub fn render_ui_effect_overlay(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    frustum: [f32; 6],
+    draws: Arc<Vec<GpuDrawCommand>>,
+) {
+    if draws.is_empty() {
+        return;
+    }
+    let proj_mat = ortho_matrix(
+        frustum[0], frustum[1], frustum[3], frustum[2], frustum[4], frustum[5],
+    );
+    let view_mat = look_at_matrix([0.0, 0.0, -10.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let vp_mat = mat4_mul(&proj_mat, &view_mat);
+    let callback = egui::PaintCallback {
+        rect,
+        callback: Arc::new(egui_glow::CallbackFn::new(move |info, painter| {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+                let gl = painter.gl().as_ref();
+                let mut cache_guard = GLOBAL_GL_CACHE.lock().unwrap();
+                let cache = match cache_guard.as_mut() {
+                    Some(c) => c,
+                    None => {
+                        if let Some(c) = GpuViewportCache::init(gl) {
+                            *cache_guard = Some(c);
+                            cache_guard.as_mut().unwrap()
+                        } else {
+                            return;
+                        }
+                    }
+                };
+                let ppp = info.pixels_per_point;
+                let left = ((rect.min.x * ppp) as i32).max(0);
+                let bottom = ((info.screen_size_px[1] as i32) - (rect.max.y * ppp) as i32).max(0);
+                let width = ((rect.width() * ppp) as i32).max(1);
+                let height = ((rect.height() * ppp) as i32).max(1);
+                gl.viewport(left, bottom, width, height);
+                gl.enable(glow::SCISSOR_TEST);
+                gl.scissor(left, bottom, width, height);
+                gl.depth_mask(true);
+                gl.clear_depth(1.0);
+                gl.clear(glow::DEPTH_BUFFER_BIT);
+                for cmd in draws.iter() {
+                    if cmd.indices.is_empty() || cmd.v_data.is_empty() {
+                        continue;
+                    }
+                    if let Some(Ok(source)) = &cmd.preview {
+                        if let Some(prepared) = cache.prepare_material_projected(
+                            gl, source, cmd, &vp_mat, &view_mat, None,
+                        ) {
+                            cache.draw_prepared_material(
+                                gl, source, cmd, &vp_mat, &view_mat, &prepared,
+                            );
+                        }
+                    }
+                }
+                gl.bind_vertex_array(None);
+                gl.use_program(None);
+                gl.disable(glow::CULL_FACE);
+                gl.depth_mask(true);
+            }));
+        })),
+    };
+    ui.painter().with_clip_rect(rect).add(egui::Shape::Callback(callback));
 }
 
 #[cfg(test)]

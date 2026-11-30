@@ -37,7 +37,23 @@ impl PantsTextureCache {
 
     /// Apply a player's unique pants color to a Mickey draw command while preserving
     /// all live spherical-lighting / normal / specular texture slots intact.
+    /// Skips face/head/eye/mouth/brush textures so Mickey's face, tongue, and nose stay untouched.
     pub fn apply_to_draw(&mut self, draw: &mut GpuDrawCommand, color_slot: u8) {
+        if let Some(mat) = draw.material.as_ref() {
+            let skip = mat.textures.iter().any(|t| {
+                let p = t.path.to_ascii_lowercase();
+                p.contains("head")
+                    || p.contains("face")
+                    || p.contains("eye")
+                    || p.contains("mouth")
+                    || p.contains("tongue")
+                    || p.contains("nose")
+                    || p.contains("brush")
+            });
+            if skip {
+                return;
+            }
+        }
         if let Some((ref rgba, w, h)) = draw.tex_bytes {
             if !rgba.is_empty() {
                 let recolored = self.recolor_rgba(rgba, color_slot);

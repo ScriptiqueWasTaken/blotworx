@@ -12,12 +12,39 @@ pub struct Params {
     pub bloom_intensity: f32,
     /// g_gaussBlurWidth = min(|Gen3BloomBlur|, 1.5)
     pub blur_width: f32,
-    /// g_gen3ToneBrightness = Gen3ToneBrightness/100 (profile default 20 <-> effect default 0.2)
+    /// g_gen3ToneBrightness, normalized from signed 8-bit color units.
     pub brightness: f32,
     /// g_gen3ToneContrast = 1 + Gen3ToneContrast/100 (15 <-> 1.15)
     pub contrast: f32,
     /// g_gen3ToneSaturation = 1 + Gen3ToneSaturation/100 (5 <-> 1.05)
     pub saturation: f32,
+    pub color_weight: f32,
+    pub display_exponent: f32,
+}
+/// Retail PC upload at 0xd776a0 stores brightness in color units and
+/// contrast and saturation in percent relative to 100.
+pub fn profile_tone(brightness: f32, contrast: f32, saturation: f32) -> [f32; 3] {
+    let percent = |value: f32| (((f64::from(value) + 100.0) / 100.0) as f32).clamp(0.0, 2.0);
+    [
+        ((f64::from(brightness) / 255.0) as f32).clamp(-1.0, 1.0),
+        percent(contrast),
+        percent(saturation),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn castle_profile_uses_color_units_for_brightness() {
+        assert_eq!(super::profile_tone(20.0, 18.0, 6.0), [20.0 / 255.0, 1.18, 1.06]);
+        assert_eq!(super::profile_tone(-300.0, 200.0, -200.0), [-1.0, 2.0, 0.0]);
+    }
+}
+
+/// Retail SetBrightness maps its saved percentage to the g_Brightness exponent.
+pub fn display_exponent(percentage: u8) -> f32 {
+    let value = f32::from(percentage.min(100)) / 100.;
+    if value < 0.5 { 1. / (0.5 + value) } else { 1. / (1. + (value - 0.5) * 4.) }
 }
 static PARAMS: std::sync::Mutex<Option<Params>> = std::sync::Mutex::new(None);
 pub fn set(params: Option<Params>) {
@@ -61,16 +88,16 @@ void main(){
 }
 "#;
 // pp_bloom BloomComp (scene*g_bloomSceneIntensity + bloom*g_bloomGlowIntensity), then
-// pp_colourcorrection with g_ColorSwapWeight=1 and g_Brightness=1 (their effect defaults).
+// pp_colourcorrection uses the active scene weight and the player brightness exponent.
 const FINAL: &str = r#"#version 330 core
 in vec2 uv; out vec4 color; uniform sampler2D scene; uniform sampler2D bloom;
-uniform float intensity; uniform vec3 tone;
+uniform float intensity; uniform vec3 tone; uniform vec2 correction;
 void main(){
  vec3 c=texture(scene,uv).rgb+texture(bloom,uv).rgb*intensity;
  vec3 r=(c-.5)*tone.y+tone.x+.5;
  float l=dot(r,vec3(.299,.587,.114));
  r=mix(vec3(l),r,tone.z);
- color=vec4(clamp(r,0.,1.),1.);
+ color=vec4(pow(abs(mix(c,r,correction.x)),vec3(correction.y)),1.);
 }
 "#;
 
@@ -149,6 +176,8 @@ impl Pass {
         gl.depth_mask(false);
         gl.bind_vertex_array(Some(self.vao));
         gl.active_texture(glow::TEXTURE0);
+        gl.bind_sampler(0, None);
+        gl.bind_sampler(1, None);
         gl.bind_texture(glow::TEXTURE_2D, Some(self.scene));
         linear(gl);
         if self.size.get() != [w, h] {
@@ -156,7 +185,11 @@ impl Pass {
             for (texture, fbo) in self.half.iter().zip(&self.fbo) {
                 gl.bind_texture(glow::TEXTURE_2D, Some(*texture));
                 linear(gl);
-                gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA16F as i32, hw, hh, 0, glow::RGBA, glow::FLOAT, glow::PixelUnpackData::Slice(None));
+                if cfg!(target_os = "emscripten") {
+                    gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, hw, hh, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
+                } else {
+                    gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA16F as i32, hw, hh, 0, glow::RGBA, glow::FLOAT, glow::PixelUnpackData::Slice(None));
+                }
                 gl.bind_framebuffer(glow::FRAMEBUFFER, Some(*fbo));
                 gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(*texture), 0);
             }
@@ -196,7 +229,10 @@ impl Pass {
         gl.uniform_1_i32(gl.get_uniform_location(self.finish, "bloom").as_ref(), 1);
         gl.uniform_1_f32(gl.get_uniform_location(self.finish, "intensity").as_ref(), p.bloom_intensity);
         gl.uniform_3_f32(gl.get_uniform_location(self.finish, "tone").as_ref(), p.brightness, p.contrast, p.saturation);
+        gl.uniform_2_f32(gl.get_uniform_location(self.finish, "correction").as_ref(), p.color_weight, p.display_exponent);
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        gl.bind_vertex_array(None);
+        gl.use_program(None);
         gl.bind_texture(glow::TEXTURE_2D, None);
         gl.active_texture(glow::TEXTURE0);
         gl.bind_texture(glow::TEXTURE_2D, None);

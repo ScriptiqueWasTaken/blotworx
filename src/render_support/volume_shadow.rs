@@ -137,9 +137,14 @@ void main(){color=vec4(0.,0.,0.,texture(mask_image,uv).r);}"#,
             gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
         }
         gl.bind_renderbuffer(glow::RENDERBUFFER, Some(d));
+        let (depth_storage, depth_attachment) = if cfg!(any(target_os = "android", target_os = "emscripten")) {
+            (glow::DEPTH24_STENCIL8, glow::DEPTH_STENCIL_ATTACHMENT)
+        } else {
+            (glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT)
+        };
         gl.renderbuffer_storage(
             glow::RENDERBUFFER,
-            glow::DEPTH_COMPONENT24,
+            depth_storage,
             size[0],
             size[1],
         );
@@ -153,7 +158,7 @@ void main(){color=vec4(0.,0.,0.,texture(mask_image,uv).r);}"#,
         );
         gl.framebuffer_renderbuffer(
             glow::FRAMEBUFFER,
-            glow::DEPTH_ATTACHMENT,
+            depth_attachment,
             glow::RENDERBUFFER,
             Some(d),
         );

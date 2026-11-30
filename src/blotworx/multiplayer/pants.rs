@@ -161,16 +161,31 @@ pub fn append_remote_player_draws(
     yaw: f32,
     anim_clip_hash: u32,
     anim_time: f32,
+    speed: f32,
+    vy: f32,
     color_slot: u8,
     flags: u8,
     out_draws: &mut Vec<GpuDrawCommand>,
 ) {
     let actor_matrix = world.entities[world.player_entity].controller_matrix(pos, yaw);
 
-    // 1. Sample THIS remote player's own Havok animation clip independently of the local player
+    // 1. Sample THIS remote player's own Havok locomotion/action clip independently of local Mickey.
+    // Always fall back cleanly to `locomotion_clip_hash_full` if the hash is missing/invalid so
+    // remote players NEVER loop random clips from the behavior graph table.
+    let grounded = (flags & super::protocol::FLAG_GROUNDED) != 0;
+    let spinning = (flags & super::protocol::FLAG_SPINNING) != 0;
+    let fallback_hash = world
+        .player_animations
+        .locomotion_clip_hash_full(speed, grounded, vy, spinning);
+    let chosen_hash = if anim_clip_hash != 0 {
+        anim_clip_hash
+    } else {
+        fallback_hash
+    };
     let remote_bones = world
         .player_animations
-        .sample_bones_by_hash(anim_clip_hash, anim_time)
+        .sample_bones_by_hash(chosen_hash, anim_time)
+        .or_else(|| world.player_animations.sample_bones_by_hash(fallback_hash, anim_time))
         .unwrap_or_else(|| world.player_animations.rig.bones.clone());
 
     // 2. Update THIS remote player's Mickey ears so they authentically face the local viewer's camera

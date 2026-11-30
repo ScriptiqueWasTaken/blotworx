@@ -71,6 +71,14 @@ pub fn topic_s2c_direct(room: &str, client_tag: &str) -> String {
     format!("blotworx/mp/v1/{room}/s2c/{client_tag}")
 }
 
+pub fn topic_public_lobby(room: &str) -> String {
+    format!("blotworx/mp/v1/public_lobbies/{room}")
+}
+
+pub fn topic_public_lobbies_wildcard() -> String {
+    "blotworx/mp/v1/public_lobbies/+".to_owned()
+}
+
 pub struct RelayConn {
     stream: TcpStream,
     rx_buf: Vec<u8>,
@@ -166,12 +174,27 @@ impl RelayConn {
     }
 
     pub fn publish(&mut self, topic: &str, data: &[u8]) -> Result<()> {
+        self.publish_with_flags(topic, data, 0x30)
+    }
+
+    /// Publish a retained MQTT message (QoS 0, RETAIN=1) so newly opened Lobby Browsers
+    /// immediately discover active public lobbies.
+    pub fn publish_retained(&mut self, topic: &str, data: &[u8]) -> Result<()> {
+        self.publish_with_flags(topic, data, 0x31)
+    }
+
+    /// Clear a previously retained topic on the broker (empty payload with RETAIN=1).
+    pub fn clear_retained(&mut self, topic: &str) -> Result<()> {
+        self.publish_with_flags(topic, &[], 0x31)
+    }
+
+    fn publish_with_flags(&mut self, topic: &str, data: &[u8], header_byte: u8) -> Result<()> {
         let mut body = Vec::with_capacity(topic.len() + 2 + data.len());
         put_mqtt_str(&mut body, topic);
         body.extend_from_slice(data);
 
         let mut pkt = Vec::with_capacity(body.len() + 5);
-        pkt.push(0x30); // PUBLISH QoS 0
+        pkt.push(header_byte);
         encode_remaining_len(&mut pkt, body.len());
         pkt.extend_from_slice(&body);
         self.write_all_nonblocking(&pkt)

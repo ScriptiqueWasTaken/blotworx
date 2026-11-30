@@ -1,4 +1,4 @@
-# Blotworx Engine v0.5.0 — Getting Started
+# Blotworx Engine v0.5.1 — Getting Started
 
 Blotworx Engine is a standalone native Rust runtime for the Epic Mickey campaign using files imported from your own North American Wii disc image. The download contains the engine only — no proprietary game files are included.
 

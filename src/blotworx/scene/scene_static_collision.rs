@@ -207,6 +207,7 @@ impl Loaded {
     }
 
     /// Move, rotate, hide, or restore all Havok collision bodies belonging to an EM2 `(scene, entity)`.
+    /// Returns `true` if at least one real collision owner was found and updated.
     pub fn set_source_transform(
         &mut self,
         scene: usize,
@@ -214,7 +215,8 @@ impl Loaded {
         pos_offset: [f32; 3],
         rotation: [f32; 4],
         present: bool,
-    ) {
+    ) -> bool {
+        let mut updated = false;
         for (&owner_id, owner) in &self.owners {
             if owner.scene != scene
                 || owner.entity_link != entity
@@ -222,9 +224,11 @@ impl Loaded {
             {
                 continue;
             }
-            let _ = self.collision.set_owner_in_world(owner_id, present);
-            if present {
-                let _ = self.collision.set_owner_transform(owner_id, pos_offset, rotation);
+            if self.collision.set_owner_in_world(owner_id, present).is_ok() {
+                updated = true;
+            }
+            if present && self.collision.set_owner_transform(owner_id, pos_offset, rotation).is_ok() {
+                updated = true;
             }
         }
         for jigsaw in &self.jigsaws {
@@ -233,13 +237,16 @@ impl Loaded {
             }
             for &owner_id in jigsaw.binding.owners.iter().flatten() {
                 if !self.retired_owners.contains(&owner_id) {
-                    let _ = self.collision.set_owner_in_world(owner_id, present);
-                    if present {
-                        let _ = self.collision.set_owner_transform(owner_id, pos_offset, rotation);
+                    if self.collision.set_owner_in_world(owner_id, present).is_ok() {
+                        updated = true;
+                    }
+                    if present && self.collision.set_owner_transform(owner_id, pos_offset, rotation).is_ok() {
+                        updated = true;
                     }
                 }
             }
         }
+        updated
     }
 
     /// Body-owner keys belong to this collision world, not the scene registry.

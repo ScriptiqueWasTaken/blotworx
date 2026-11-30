@@ -1136,6 +1136,58 @@ impl World {
         }
         Ok(())
     }
+
+    /// Move, rotate, hide, or restore ALL real Havok collision bodies owned by an EM1 level entity
+    /// (static `collision_parts`, `jigsaw_parts`, `dynamic_runtime_sources`, and `character_physics`).
+    /// Returns `true` if at least one real Havok collision owner was updated.
+    pub fn set_entity_sandbox_collision(
+        &mut self,
+        entity: usize,
+        translation: [f32; 3],
+        rotation: [f32; 4],
+        present: bool,
+    ) -> bool {
+        let mut owners = std::collections::BTreeSet::new();
+        if let Some(ent) = self.entities.get(entity) {
+            for part_idx in ent.collision_parts.clone() {
+                if let Some(part) = self.report.collision_parts.get(part_idx) {
+                    if self.collision.has_owner(part.owner) {
+                        owners.insert(part.owner);
+                    }
+                }
+            }
+            for part in &self.report.collision_parts {
+                if part.scene == ent.scene
+                    && part.entity_id == ent.id
+                    && self.collision.has_owner(part.owner)
+                {
+                    owners.insert(part.owner);
+                }
+            }
+        }
+        for (&source, &owner) in &self.dynamic_runtime_sources {
+            if self.dynamic_bodies.get(source).is_some_and(|b| b.entity == entity)
+                && self.collision.has_owner(owner)
+            {
+                owners.insert(owner);
+            }
+        }
+        if let Some(Ok(body)) = self.character_physics.get(&entity) {
+            if self.collision.has_owner(body.owner) {
+                owners.insert(body.owner);
+            }
+        }
+        let mut updated = false;
+        for owner in owners {
+            if self.collision.set_owner_in_world(owner, present).is_ok() {
+                updated = true;
+            }
+            if present && self.collision.set_owner_transform(owner, translation, rotation).is_ok() {
+                updated = true;
+            }
+        }
+        updated
+    }
     /// Publish the original sketch root through shared rendering, actor and
     /// physics paths. Placement/action eligibility and child FX are separate
     /// lifecycle stages, still required before this is a complete ability.

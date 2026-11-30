@@ -4175,11 +4175,6 @@ impl Engine {
                     }
                 }
             }
-            if ui.input(|i| i.key_pressed(egui::Key::R)) {
-                controller.respawn();
-                self.jump_pending = false;
-                self.spin_preview_pending = false;
-            }
             let mouse_look=ui.rect_contains_pointer(ui.available_rect_before_wrap());
             input=ui.input(|i|input::movement_controls(i,movement_pad,self.jump_pending,self.preferences.sensitivity,self.preferences.invert_y,mouse_look));
             self.spin_preview_pending |= ui.input(|i| i.key_pressed(egui::Key::F));
@@ -4306,6 +4301,13 @@ impl Engine {
         let static_world_mode = self.multiplayer.is_static_world();
         let p1_prop_blindfolded = self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::PropHunt
             && self.multiplayer.prop_hunt.is_hunter_blindfolded(true);
+        if p1_prop_blindfolded {
+            // Completely freeze Hunter movement, camera look, jumping, spinning, and spraying while blindfolded!
+            input = Default::default();
+            self.jump_pending = false;
+            self.spin_preview_pending = false;
+            controller.player.velocity = [0.0; 3];
+        }
         let p1_jumped_now = self.jump_pending && controller.player.grounded && !self.multiplayer.sandbox.noclip;
         let p1_spun_now = self.spin_preview_pending;
         if p1_jumped_now {
@@ -4317,7 +4319,7 @@ impl Engine {
                 self.multiplayer.sandbox.apply_attack_at(controller.player.position, 2.8, 2);
             }
         }
-        controller.motion_enabled = !self.multiplayer.sandbox.noclip;
+        controller.motion_enabled = !self.multiplayer.sandbox.noclip && !p1_prop_blindfolded;
         let simulation_started = Instant::now();
         {log::debug!(target:"blotworx_phase", "simulation begin ticks={} active={active}",controller.ticks);}
         let result=controller.advance_with_tick_phases_and_camera(world,|world|&world.collision,elapsed,active,input,
@@ -4329,8 +4331,9 @@ impl Engine {
                 return Ok(());
             }
             if phase==controller::TickPhase::BeforeMovement {
+                // Keep level streaming requests active even in static world modes so nearby areas never vanish!
+                world.with_live_player(player, |world| world.prepare_gameplay_scene_requests())?;
                 if !static_world_mode {
-                    world.with_live_player(player, |world| world.prepare_gameplay_scene_requests())?;
                     let ai_step = STEP * world.watch_time_scale();
                     world.advance_spline_followers(ai_step)?;
                     world.with_live_player(player,|world|world.advance_combat_ai(ai_step))?;
@@ -4632,7 +4635,7 @@ impl Engine {
                 world.with_live_player(player,|world|world.advance_ai_projectile_impacts())?;
                 world.advance_player_models(player,tick as f32*STEP)?;
             } else {
-                player.script_input_restricted = false;
+                player.script_input_restricted = p1_prop_blindfolded;
                 world.story_runtime.dialogue = None;
                 world.screen_fade.opacity = 0.0;
                 world.screen_fade.hide_gameplay_hud = false;
@@ -4875,7 +4878,7 @@ impl Engine {
             world.screen_fade.opacity = 0.0;
             world.screen_fade.hide_gameplay_hud = false;
             world.story_runtime.dialogue = None;
-            controller.player.script_input_restricted = false;
+            controller.player.script_input_restricted = p1_prop_blindfolded;
         }
         // Build whole-entity handles for BOTH Prop Hunt (full multi-submesh lightposts, mailboxes,
         // hydrants, benches, barrels, crates + Aim-to-Morph) AND Sandbox (Physgun/Remover/Duplicator).
@@ -4933,12 +4936,15 @@ impl Engine {
                 });
             }
         }
-        // Populate whole-entity morphable/spawnable level prop catalog once per level
+        // Populate curated Prop Hunt disguises (strictly solid visible props) or Sandbox prop catalog
         let cur_lh = multiplayer::protocol::level_hash(&world.report.level);
         if self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::PropHunt {
-            self.multiplayer
-                .prop_hunt
-                .ensure_world_props_from_entities(cur_lh, &em1_world_handles, &world.draws);
+            self.multiplayer.prop_hunt.ensure_curated_props(
+                cur_lh,
+                &em1_world_handles,
+                &world.draws,
+                &mut self.multiplayer.characters,
+            );
         } else if self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::Sandbox {
             self.multiplayer
                 .sandbox
@@ -5096,13 +5102,33 @@ impl Engine {
         if !self.paused && !self.multiplayer.wants_keyboard_input() {
             match self.multiplayer.settings.game_mode {
                 multiplayer::game_modes::GameMode::PropHunt => {
-                    if mode_dt > 0.0 {
-                        self.multiplayer.prop_hunt.tick(
-                            mode_dt,
-                            &self.multiplayer.settings.prop_hunt,
-                            self.split.active,
-                            controller.player.position,
-                        );
+                    if !self.multiplayer.is_client_only() {
+                        if self.multiplayer.prop_hunt.phase == multiplayer::game_modes::PropHuntPhase::Waiting {
+                            self.multiplayer.start_prop_hunt_round(self.split.active);
+                        } else if mode_dt > 0.0 {
+                            let prev_phase = self.multiplayer.prop_hunt.phase;
+                            self.multiplayer.prop_hunt.tick(
+                                mode_dt,
+                                &self.multiplayer.settings.prop_hunt,
+                                self.split.active,
+                                controller.player.position,
+                            );
+                            if self.multiplayer.prop_hunt.phase != prev_phase {
+                                if self.multiplayer.prop_hunt.phase == multiplayer::game_modes::PropHuntPhase::Hiding {
+                                    // Re-assign online roles cleanly across all connected peers on new round!
+                                    self.multiplayer.prop_hunt.round_number = self.multiplayer.prop_hunt.round_number.saturating_sub(1);
+                                    self.multiplayer.start_prop_hunt_round(self.split.active);
+                                } else {
+                                    self.multiplayer.prop_hunt.sync_dirty = true;
+                                }
+                            }
+                        }
+                    } else if mode_dt > 0.0 {
+                        // Client smoothly ticks local cooldowns & timers between authoritative host syncs
+                        self.multiplayer.prop_hunt.taunt_cooldown =
+                            (self.multiplayer.prop_hunt.taunt_cooldown - mode_dt).max(0.0);
+                        self.multiplayer.prop_hunt.timer =
+                            (self.multiplayer.prop_hunt.timer - mode_dt).max(0.0);
                     }
                     if self.multiplayer.prop_hunt.is_hunter_blindfolded(true) {
                         controller.player.velocity = [0.0; 3];
@@ -5117,26 +5143,16 @@ impl Engine {
                         )
                     });
                     if self.multiplayer.prop_hunt.local_team == multiplayer::game_modes::PropHuntTeam::Prop {
+                        let mut morphed = false;
                         if aim_morph {
                             let (sy, cy) = controller.camera_yaw.sin_cos();
                             let (sp, cp) = controller.camera_pitch.sin_cos();
-                            let orbit_fwd = [-cy * cp, -sp, -sy * cp];
-                            let aim_fwd = world
-                                .published_camera_frame()
-                                .ok()
-                                .flatten()
-                                .map(|f| f.direction)
-                                .unwrap_or(orbit_fwd);
-                            let aim_eye = world
-                                .published_camera_frame()
-                                .ok()
-                                .flatten()
-                                .map(|f| f.eye)
-                                .unwrap_or([
-                                    controller.player.position[0] + cy * cp * self.zoom,
-                                    controller.player.position[1] + 1.1 + sp * self.zoom,
-                                    controller.player.position[2] + sy * cp * self.zoom,
-                                ]);
+                            let aim_fwd = [-cy * cp, -sp, -sy * cp];
+                            let aim_eye = [
+                                controller.player.position[0] + cy * cp * self.camera.distance,
+                                controller.player.position[1] + 0.9 + sp * self.camera.distance,
+                                controller.player.position[2] + sy * cp * self.camera.distance,
+                            ];
                             if !self.multiplayer.prop_hunt.morph_to_aimed_world_prop(
                                 aim_eye,
                                 aim_fwd,
@@ -5148,14 +5164,25 @@ impl Engine {
                                     .prop_hunt
                                     .cycle_local_prop(1, &self.multiplayer.settings.prop_hunt);
                             }
+                            morphed = true;
                         } else if morph_next {
                             self.multiplayer
                                 .prop_hunt
                                 .cycle_local_prop(1, &self.multiplayer.settings.prop_hunt);
+                            morphed = true;
                         } else if morph_prev {
                             self.multiplayer
                                 .prop_hunt
                                 .cycle_local_prop(-1, &self.multiplayer.settings.prop_hunt);
+                            morphed = true;
+                        }
+                        if morphed {
+                            let pid = self.multiplayer.prop_hunt.local_prop_id;
+                            let pname = self.multiplayer.prop_hunt.prop_by_id(pid).map(|p| p.name.clone()).unwrap_or_default();
+                            self.multiplayer.dispatch_prop_hunt_action(
+                                multiplayer::game_modes::PropHuntClientAction::Morph { prop_id: pid, prop_name: pname },
+                                controller.player.position,
+                            );
                         }
                         // Resize Box3D player collision hull to match the disguised prop's real shape!
                         let cur_pid = self.multiplayer.prop_hunt.local_prop_id;
@@ -5171,24 +5198,47 @@ impl Engine {
                             self.multiplayer.prop_hunt.local_prop_locked =
                                 !self.multiplayer.prop_hunt.local_prop_locked;
                             self.multiplayer.prop_hunt.local_locked_yaw = controller.player.yaw;
+                            self.multiplayer.dispatch_prop_hunt_action(
+                                multiplayer::game_modes::PropHuntClientAction::SetLock {
+                                    locked: self.multiplayer.prop_hunt.local_prop_locked,
+                                    yaw: self.multiplayer.prop_hunt.local_locked_yaw,
+                                },
+                                controller.player.position,
+                            );
                         }
                         if taunt_now {
                             let uname = self.multiplayer.username.clone();
-                            self.multiplayer
-                                .prop_hunt
-                                .trigger_taunt(controller.player.position, &uname);
+                            if self.multiplayer.prop_hunt.trigger_taunt(controller.player.position, &uname) {
+                                self.multiplayer.dispatch_prop_hunt_action(
+                                    multiplayer::game_modes::PropHuntClientAction::Taunt {
+                                        pos: controller.player.position,
+                                        who: uname,
+                                    },
+                                    controller.player.position,
+                                );
+                            }
                         }
                     } else if (requested_hose.is_some() || self.spin_preview_pending)
-                        && self.split.active
+                        && !self.multiplayer.prop_hunt.is_hunter_blindfolded(true)
                     {
-                        let p2_pos = self.split.p2_controller.as_ref().map(|c| c.player.position);
-                        let _ = self.multiplayer.prop_hunt.check_hunter_attack(
-                            controller.player.position,
-                            3.0,
-                            p2_pos,
-                            true,
-                            &self.multiplayer.settings.prop_hunt,
-                        );
+                        if self.multiplayer.is_online() {
+                            self.multiplayer.dispatch_prop_hunt_action(
+                                multiplayer::game_modes::PropHuntClientAction::HunterAttack {
+                                    pos: controller.player.position,
+                                    radius: 3.2,
+                                },
+                                controller.player.position,
+                            );
+                        } else if self.split.active {
+                            let p2_pos = self.split.p2_controller.as_ref().map(|c| c.player.position);
+                            let _ = self.multiplayer.prop_hunt.check_hunter_attack(
+                                controller.player.position,
+                                3.0,
+                                p2_pos,
+                                true,
+                                &self.multiplayer.settings.prop_hunt,
+                            );
+                        }
                     }
                 }
                 _ => {}
@@ -5370,15 +5420,17 @@ impl Engine {
                             &em1_world_handles,
                         );
                     }
-                    // Keep real Havok collision bodies synced with every moved, rotated, removed, or undone level object!
-                    self.multiplayer.sandbox.sync_world_collisions(|eid, offset, rot, present| {
-                        if world.collision.has_owner(eid) {
-                            let _ = world.collision.set_owner_in_world(eid, present);
-                            if present {
-                                let _ = world.collision.set_owner_transform(eid, offset, rot);
-                            }
-                        }
+                    // Keep ALL real Havok collision bodies (static parts, jigsaws, dynamic bodies, NPCs)
+                    // synced with every moved, rotated, removed, or undone level object!
+                    let havok_backed = self.multiplayer.sandbox.sync_world_collisions(|eid, offset, rot, present| {
+                        world.set_entity_sandbox_collision(eid, offset, rot, present)
                     });
+                    if !self.multiplayer.sandbox.noclip
+                        && self.multiplayer.sandbox.resolve_player_vs_objects_with_fallback(&mut controller.player, &havok_backed)
+                    {
+                        world.entities[world.player_entity]
+                            .set_controller_pose(controller.player.position, controller.player.yaw);
+                    }
                 }
                 multiplayer::game_modes::GameMode::CampaignCoop => {}
             }
@@ -5402,17 +5454,28 @@ impl Engine {
                     .as_ref()
                     .map(|playback| playback.entity)
             });
+        let in_prop_hunt = self.multiplayer.settings.game_mode == multiplayer::game_modes::GameMode::PropHunt;
+        let prop_cam_height = if in_prop_hunt
+            && self.multiplayer.prop_hunt.local_team == multiplayer::game_modes::PropHuntTeam::Prop
+        {
+            self.multiplayer
+                .prop_hunt
+                .prop_by_id(self.multiplayer.prop_hunt.local_prop_id)
+                .map_or(0.85, |p| (p.height * 0.62).clamp(0.42, 1.35))
+        } else {
+            1.0
+        };
         self.camera.camera_target = if let Some(entity) = focus {
             match world.entity_position_or_bound_center(entity) {
                 Ok(Some(center)) => center,
-                Ok(None) => add(position, [0., 1., 0.]),
+                Ok(None) => add(position, [0., prop_cam_height, 0.]),
                 Err(error) => {
                     self.error = Some(format!("Inspection bounds: {error:#}"));
                     return;
                 }
             }
         } else {
-            add(position, [0., 1., 0.])
+            add(position, [0., prop_cam_height, 0.])
         };
         let shake = world.script_feedback.angles();
         self.camera.yaw += shake[0];
@@ -5437,12 +5500,40 @@ impl Engine {
         };
         let inspection_camera =
             focus.is_some() || (capture_mode && self.capture_camera_target.is_some());
-        // Every view-dependent consumer must use the camera actually presented.
-        // Retaining the authored frame here made render probes/debug picking
-        // inspect a different room while an asset-focused camera was displayed.
-        let authored_camera = authored_camera.filter(|_| !inspection_camera && !self.multiplayer.sandbox.noclip);
+        // Bypass frozen authored camera during Prop Hunt (static_world_mode freezes authored camera updates)
+        // and Noclip so our collision-tested third-person camera NEVER clips through nearby walls or objects!
+        let authored_camera = authored_camera.filter(|_| {
+            !inspection_camera && !self.multiplayer.sandbox.noclip && !in_prop_hunt
+        });
         self.camera.distance = if authored_camera.is_some() && !inspection_camera {
             self.zoom
+        } else if in_prop_hunt {
+            // Sphere-cast from prop center to desired eye with a generous 0.28m pull-in margin
+            // so the camera NEVER sits inside a nearby wall/prop and lets you see through it!
+            let ray_dist = world
+                .camera_preview_distance(self.camera.camera_target, direction, self.zoom)
+                .unwrap_or(self.zoom);
+            let delta = [
+                direction[0] * self.zoom,
+                direction[1] * self.zoom,
+                direction[2] * self.zoom,
+            ];
+            let sphere_dist = world
+                .collision
+                .with_player_queries(|| {
+                    world
+                        .collision
+                        .sphere_hits(self.camera.camera_target, delta, 0.26)
+                })
+                .ok()
+                .and_then(|hits| {
+                    hits.iter()
+                        .map(|h| h.fraction)
+                        .filter(|f| f.is_finite() && *f >= 0.02)
+                        .min_by(|a, b| a.total_cmp(b))
+                })
+                .map_or(self.zoom, |f| (f * self.zoom - 0.28).max(0.55));
+            ray_dist.min(sphere_dist).clamp(0.55, self.zoom)
         } else {
             match world.camera_preview_distance(self.camera.camera_target, direction, self.zoom) {
                 Ok(distance) => distance,
@@ -6360,8 +6451,14 @@ impl Engine {
             let p_grounded = player.grounded;
             let p_spinning = self.spin_preview_pending
                 || self.authored_preview.as_ref().is_some_and(|p| p.spin_lifecycle.active);
-            let (anim_clip_hash, anim_time) =
-                animation_resources::Resources::active_clip_and_time(&world.player_graph);
+            let p_speed = (p_vel[0] * p_vel[0] + p_vel[2] * p_vel[2]).sqrt();
+            let anim_clip_hash = world.player_animations.locomotion_clip_hash_full(
+                p_speed,
+                p_grounded,
+                p_vel[1],
+                p_spinning,
+            );
+            let anim_time = controller.ticks as f32 * STEP;
             self.multiplayer.tick(
                 ui.ctx(),
                 &level_name,

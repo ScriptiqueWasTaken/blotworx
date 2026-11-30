@@ -155,6 +155,10 @@ impl Default for SandboxConfig {
 pub struct LobbySettings {
     pub game_mode: GameMode,
     pub max_players: u8,
+    #[serde(default = "default_true")]
+    pub public_lobby: bool,
+    #[serde(default)]
+    pub lobby_name: String,
     pub custom_characters_enabled: bool,
     pub player_collision: bool,
     pub friendly_fire: bool,
@@ -170,6 +174,8 @@ impl Default for LobbySettings {
         Self {
             game_mode: GameMode::CampaignCoop,
             max_players: 16,
+            public_lobby: true,
+            lobby_name: String::new(),
             custom_characters_enabled: false,
             player_collision: true,
             friendly_fire: false,
@@ -329,6 +335,375 @@ fn clean_entity_prop_name(raw: &str) -> (String, bool, bool) {
     let joined = if words.is_empty() { trimmed } else { words.join(" ") };
     let clean: String = joined.chars().take(28).collect();
     (clean.trim().to_owned(), breakable, explosive)
+}
+
+/// Returns `true` only if `d` is a genuinely visible, textured, solid 3D prop submesh
+/// (rejecting invisible shaders, FX cards, particles, shadows, decals, glass, skyboxes, and untextured proxies).
+pub fn is_draw_visible_solid_prop(d: &GpuDrawCommand) -> bool {
+    if d.skybox || d.indices.len() < 12 || d.v_data.is_empty() {
+        return false;
+    }
+    if d.color[3] < 0.85 {
+        return false;
+    }
+    // Reject transparent/blended/non-depth-writing shader programs (FX, glow, decals, invisible triggers)
+    if let Some(Ok(ref prog)) = d.preview {
+        if !prog.depth_test || !prog.depth_write || prog.blend.is_some() {
+            return false;
+        }
+    }
+    let has_texture = d.tex_bytes.is_some()
+        || !d.material_images.is_empty()
+        || d.material.as_ref().is_some_and(|m| !m.textures.is_empty());
+    if !has_texture {
+        return false;
+    }
+    if let Some(ref mat) = d.material {
+        if let Some(ref sh) = mat.shader {
+            let sl = sh.to_ascii_lowercase();
+            if sl.contains("hidden")
+                || sl.contains("invis")
+                || sl.contains("shadow")
+                || sl.contains("decal")
+                || sl.contains("particle")
+                || sl.contains("fx")
+                || sl.contains("water")
+                || sl.contains("thinner")
+                || sl.contains("fog")
+                || sl.contains("glow")
+                || sl.contains("flare")
+                || sl.contains("beam")
+                || sl.contains("additive")
+                || sl.contains("glass")
+                || sl.contains("sky")
+                || sl.contains("mask")
+                || sl.contains("stencil")
+                || sl.contains("ripple")
+                || sl.contains("ribbon")
+            {
+                return false;
+            }
+        }
+        // Reject legacy alpha-blended translucent cards unless alpha-tested cutout
+        let alpha_flags = mat.legacy_alpha_flags.unwrap_or(0);
+        if (alpha_flags & 1) != 0 && (alpha_flags & 0x0200) == 0 {
+            return false;
+        }
+        for tex in &mat.textures {
+            let tl = tex.path.to_ascii_lowercase();
+            if tl.contains("shadow")
+                || tl.contains("decal")
+                || tl.contains("particle")
+                || tl.contains("fx_")
+                || tl.contains("flare")
+                || tl.contains("glow")
+                || tl.contains("smoke")
+                || tl.contains("dust")
+                || tl.contains("spark")
+                || tl.contains("ripple")
+                || tl.contains("water")
+                || tl.contains("fog")
+                || tl.contains("alpha_mask")
+                || tl.contains("invisible")
+                || tl.contains("collision")
+                || tl.contains("trigger")
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Curated Prop Hunt allowlist: maps raw entity/texture names onto clean, recognizable,
+/// genuinely solid Prop Hunt disguise categories (lamp posts, barrels, chests, bushes, crates,
+/// mailboxes, benches, hydrants, pots, chairs, tables, signs, statues, lanterns, etc.).
+/// Returns `Some((friendly_label, priority, breakable, explosive))` ONLY for curated real props!
+pub fn curated_prop_hunt_match(
+    entity_label: &str,
+    tex_paths: &[String],
+) -> Option<(String, u8, bool, bool)> {
+    let mut combined = entity_label.to_ascii_lowercase();
+    for tp in tex_paths {
+        combined.push(' ');
+        combined.push_str(&tp.to_ascii_lowercase());
+    }
+    // Hard-reject characters, FX, triggers, architecture, invisible volumes, and decals
+    const HARD_REJECT: &[&str] = &[
+        "trigger", "camera", "marker", "spawner", "portal", "sound", "audio", "light_point",
+        "mickey", "oswald", "gremlin", "npc", "spatter", "blotling", "beetleworx", "sweeper",
+        "slobber", "pirate", "ghost", "pete", "donald", "goofy", "daisy", "horace", "ortensia",
+        "wall", "floor", "ground", "terrain", "building", "facade", "roof", "ceiling", "sky",
+        "bridge", "tunnel", "road", "sidewalk", "curb", "water", "thinner", "sea", "river",
+        "shadow", "silhouette", "collision", "_col", "proxy", "hidden", "invis", "fx_", "vfx",
+        "particle", "emitter", "decal", "fog", "glow", "flare", "beam", "spark", "smoke", "dust",
+        "projector", "screen", "window", "glass", "doorway", "archway", "awning_big", "scaffold",
+        "dummy", "helper", "locator", "node", "spline", "rail", "track", "platform_big",
+    ];
+    if HARD_REJECT.iter().any(|r| combined.contains(r)) {
+        return None;
+    }
+
+    // Curated table: (keyword, clean display name, priority 0=iconic..2=nice, breakable, explosive)
+    const CURATED: &[(&str, &str, u8, bool, bool)] = &[
+        ("streetlamp", "Street Lamp", 0, false, false),
+        ("lightpost", "Lamp Post", 0, false, false),
+        ("lamppost", "Lamp Post", 0, false, false),
+        ("lamp_post", "Lamp Post", 0, false, false),
+        ("lamp", "Lamp Post", 0, false, false),
+        ("lantern", "Lantern", 0, false, false),
+        ("tnt", "TNT Barrel", 0, true, true),
+        ("barrel", "Barrel", 0, true, false),
+        ("keg", "Keg", 0, true, false),
+        ("chest", "Treasure Chest", 0, true, false),
+        ("crate", "Wooden Crate", 0, true, false),
+        ("mailbox", "Mailbox", 0, false, false),
+        ("hydrant", "Fire Hydrant", 0, false, false),
+        ("bench", "Park Bench", 0, false, false),
+        ("bush", "Bush", 0, false, false),
+        ("shrub", "Shrub", 0, false, false),
+        ("hedge", "Hedge", 0, false, false),
+        ("planter", "Planter", 0, false, false),
+        ("flowerpot", "Flower Pot", 0, true, false),
+        ("trash", "Trash Can", 0, false, false),
+        ("garbage", "Trash Can", 0, false, false),
+        ("bin", "Trash Bin", 0, false, false),
+        ("signpost", "Sign Post", 0, false, false),
+        ("sign", "Sign", 0, false, false),
+        ("pot", "Clay Pot", 1, true, false),
+        ("vase", "Vase", 1, true, false),
+        ("urn", "Urn", 1, true, false),
+        ("jar", "Jar", 1, true, false),
+        ("bucket", "Bucket", 1, false, false),
+        ("pail", "Pail", 1, false, false),
+        ("basket", "Basket", 1, true, false),
+        ("chair", "Chair", 1, false, false),
+        ("stool", "Stool", 1, false, false),
+        ("table", "Table", 1, false, false),
+        ("desk", "Desk", 1, false, false),
+        ("couch", "Couch", 1, false, false),
+        ("sofa", "Sofa", 1, false, false),
+        ("cabinet", "Cabinet", 1, false, false),
+        ("bookshelf", "Bookshelf", 1, false, false),
+        ("bookcase", "Bookcase", 1, false, false),
+        ("shelf", "Shelf", 1, false, false),
+        ("dresser", "Dresser", 1, false, false),
+        ("box", "Box", 1, true, false),
+        ("trunk", "Trunk", 1, true, false),
+        ("suitcase", "Suitcase", 1, false, false),
+        ("luggage", "Luggage", 1, false, false),
+        ("cart", "Cart", 1, false, false),
+        ("wagon", "Wagon", 1, false, false),
+        ("wheel", "Wheel", 1, false, false),
+        ("tree", "Tree", 1, false, false),
+        ("palm", "Palm Tree", 1, false, false),
+        ("plant", "Potted Plant", 1, false, false),
+        ("flower", "Flower", 1, false, false),
+        ("mushroom", "Mushroom", 1, false, false),
+        ("cactus", "Cactus", 1, false, false),
+        ("pumpkin", "Pumpkin", 1, true, false),
+        ("stump", "Tree Stump", 1, false, false),
+        ("log", "Wooden Log", 1, false, false),
+        ("boulder", "Boulder", 1, false, false),
+        ("rock", "Rock", 1, false, false),
+        ("statue", "Statue", 1, false, false),
+        ("bust", "Statue Bust", 1, false, false),
+        ("tombstone", "Tombstone", 1, false, false),
+        ("gravestone", "Gravestone", 1, false, false),
+        ("coffin", "Coffin", 1, false, false),
+        ("gargoyle", "Gargoyle", 1, false, false),
+        ("cauldron", "Cauldron", 1, false, false),
+        ("cannon", "Cannon", 1, false, false),
+        ("anchor", "Anchor", 1, false, false),
+        ("fountain", "Fountain", 1, false, false),
+        ("clock", "Clock", 1, false, false),
+        ("bell", "Bell", 1, false, false),
+        ("umbrella", "Umbrella", 1, false, false),
+        ("bollard", "Bollard", 1, false, false),
+        ("post", "Post", 2, false, false),
+        ("pole", "Pole", 2, false, false),
+        ("fence", "Fence", 2, false, false),
+        ("radio", "Radio", 1, false, false),
+        ("telephone", "Telephone", 1, false, false),
+        ("phone", "Phone", 1, false, false),
+        ("television", "Television", 1, false, false),
+        ("globe", "Globe", 1, false, false),
+        ("trophy", "Trophy", 1, false, false),
+        ("book", "Book Stack", 2, false, false),
+        ("candle", "Candelabra", 1, false, false),
+        ("anvil", "Anvil", 1, false, false),
+        ("safe", "Safe", 1, false, false),
+        ("sack", "Sack", 1, false, false),
+        ("bottle", "Bottle", 2, true, false),
+        ("gear", "Gear", 2, false, false),
+        ("valve", "Valve", 2, false, false),
+        ("pipe", "Pipe", 2, false, false),
+        ("piano", "Piano", 1, false, false),
+        ("organ", "Pipe Organ", 1, false, false),
+        ("easel", "Easel", 1, false, false),
+        ("toy", "Toy", 2, false, false),
+    ];
+
+    for &(kw, pretty, prio, brk, exp) in CURATED {
+        if combined.contains(kw) {
+            return Some((pretty.to_owned(), prio, brk, exp));
+        }
+    }
+    None
+}
+
+/// Extract STRICTLY CURATED, 100% visible, solid Prop Hunt disguises (lamp posts, barrels,
+/// chests, bushes, crates, mailboxes, benches, hydrants, pots, chairs, tables, signs, etc.)
+/// from the loaded level — guaranteed NO invisible/FX/trigger meshes!
+pub fn extract_curated_prop_hunt_props(
+    handles: &[WorldEntityHandle],
+    draws: &[GpuDrawCommand],
+    char_cache: &mut CustomCharacterModelCache,
+) -> Vec<WorldPropTemplate> {
+    let mut out: Vec<(u8, WorldPropTemplate)> = Vec::new();
+    let mut seen_sigs: HashSet<(String, u32)> = HashSet::new();
+    let mut name_counts: HashMap<String, u32> = HashMap::new();
+
+    for wh in handles {
+        let mut wmin = [f32::INFINITY; 3];
+        let mut wmax = [f32::NEG_INFINITY; 3];
+        let mut valid_draws = Vec::new();
+        let mut tex_paths = Vec::new();
+        for &di in &wh.draw_indices {
+            let Some(d) = draws.get(di) else { continue };
+            if !is_draw_visible_solid_prop(d) {
+                continue;
+            }
+            let (lo, hi) = crate::render_support::viewport3d::transform_aabb(d.aabb_min, d.aabb_max, &d.trans_mat);
+            if !lo[0].is_finite() || !hi[0].is_finite() {
+                continue;
+            }
+            for k in 0..3 {
+                wmin[k] = wmin[k].min(lo[k]);
+                wmax[k] = wmax[k].max(hi[k]);
+            }
+            if let Some(ref m) = d.material {
+                for t in &m.textures {
+                    tex_paths.push(t.path.clone());
+                }
+            }
+            valid_draws.push(d);
+        }
+        if valid_draws.is_empty() || !wmin[0].is_finite() {
+            continue;
+        }
+        let Some((base_name, prio, breakable, explosive)) =
+            curated_prop_hunt_match(&wh.label, &tex_paths)
+        else {
+            continue;
+        };
+        let sx = (wmax[0] - wmin[0]).abs();
+        let sy = (wmax[1] - wmin[1]).abs();
+        let sz = (wmax[2] - wmin[2]).abs();
+        let max_dim = sx.max(sy).max(sz);
+        let min_dim = sx.min(sy).min(sz);
+        let horiz = sx.max(sz);
+        // Reject tiny crumbs, paper-thin flat 2D planes, or giant structures
+        if !(0.28..=5.4).contains(&max_dim) || sy < 0.22 || horiz > 3.2 || (min_dim < 0.05 && !base_name.contains("Sign") && !base_name.contains("Fence")) {
+            continue;
+        }
+        let sig = (base_name.to_ascii_lowercase(), (max_dim * 4.0).round() as u32);
+        if !seen_sigs.insert(sig) {
+            continue;
+        }
+        let count = name_counts.entry(base_name.clone()).or_insert(0);
+        *count += 1;
+        let final_name = if *count == 1 {
+            base_name
+        } else {
+            format!("{base_name} #{count}")
+        };
+
+        let cx = (wmin[0] + wmax[0]) * 0.5;
+        let base_y = wmin[1];
+        let cz = (wmin[2] + wmax[2]) * 0.5;
+        let mut centered_draws = Vec::with_capacity(valid_draws.len());
+        for d in valid_draws {
+            let m = &d.trans_mat;
+            let mut verts = Vec::with_capacity(d.v_data.len());
+            let mut lmin = [f32::INFINITY; 3];
+            let mut lmax = [f32::NEG_INFINITY; 3];
+            for v in d.v_data.chunks_exact(12) {
+                let wx = v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12] - cx;
+                let wy = v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13] - base_y;
+                let wz = v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14] - cz;
+                let nx = v[3] * m[0] + v[4] * m[4] + v[5] * m[8];
+                let ny = v[3] * m[1] + v[4] * m[5] + v[5] * m[9];
+                let nz = v[3] * m[2] + v[4] * m[6] + v[5] * m[10];
+                let nlen = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-4);
+                lmin[0] = lmin[0].min(wx); lmin[1] = lmin[1].min(wy); lmin[2] = lmin[2].min(wz);
+                lmax[0] = lmax[0].max(wx); lmax[1] = lmax[1].max(wy); lmax[2] = lmax[2].max(wz);
+                verts.extend_from_slice(&[wx, wy, wz, nx / nlen, ny / nlen, nz / nlen, v[6], v[7], v[8], v[9], v[10], v[11]]);
+            }
+            let mut cd = d.clone();
+            cd.v_data = Arc::new(verts);
+            cd.trans_mat = [1.,0.,0.,0., 0.,1.,0.,0., 0.,0.,1.,0., 0.,0.,0.,1.];
+            cd.aabb_min = lmin;
+            cd.aabb_max = lmax;
+            cd.projected_shadow = false;
+            cd.force_scene_visible = true;
+            centered_draws.push(cd);
+        }
+        out.push((
+            prio,
+            WorldPropTemplate {
+                prop_id: 0,
+                name: final_name,
+                draws: centered_draws,
+                half_extents: [(sx * 0.5).max(0.18), (sy * 0.5).max(0.18), (sz * 0.5).max(0.18)],
+                height: sy,
+                max_dim,
+                breakable,
+                explosive,
+            },
+        ));
+        if out.len() >= 48 {
+            break;
+        }
+    }
+
+    // If this level had very few curated solid props (< 8), supplement with iconic curated
+    // standalone props (barrels, chests, lamps, bushes, crates, benches) from owned packfiles!
+    if out.len() < 8 {
+        let wanted_stems = [
+            "barrel", "chest", "crate", "lamp", "bush", "bench", "mailbox", "hydrant", "pot", "vase", "chair", "table", "trash", "lantern",
+        ];
+        let candidates: Vec<(String, String)> = char_cache
+            .global_props
+            .iter()
+            .filter(|gp| {
+                let low = gp.display_name.to_ascii_lowercase();
+                wanted_stems.iter().any(|k| low.contains(k))
+            })
+            .map(|gp| (gp.id.clone(), gp.display_name.clone()))
+            .take(18)
+            .collect();
+        for (gid, _gname) in candidates {
+            if out.len() >= 14 {
+                break;
+            }
+            if let Some(tpl) = char_cache.get_or_load_global_prop(&gid) {
+                if !tpl.draws.is_empty()
+                    && tpl.draws.iter().any(|d| d.tex_bytes.is_some() && d.indices.len() >= 12)
+                    && !out.iter().any(|(_, e)| e.name.eq_ignore_ascii_case(&tpl.name))
+                {
+                    out.push((1, (*tpl).clone()));
+                }
+            }
+        }
+    }
+
+    out.sort_by(|(pa, a), (pb, b)| pa.cmp(pb).then_with(|| a.name.cmp(&b.name)));
+    let mut final_list: Vec<WorldPropTemplate> = out.into_iter().map(|(_, p)| p).collect();
+    for (i, p) in final_list.iter_mut().enumerate() {
+        p.prop_id = (i + 1) as u32;
+    }
+    final_list
 }
 
 /// Extract FULL multi-submesh level props (lightposts/streetlamps, mailboxes, hydrants, benches,
@@ -592,11 +967,60 @@ pub enum PropHuntPhase {
     RoundOver,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TauntPing {
     pub pos: [f32; 3],
     pub label: String,
     pub remaining: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PropHuntPlayerState {
+    pub team: PropHuntTeam,
+    pub alive: bool,
+    pub hp: i32,
+    pub prop_id: u32,
+    #[serde(default)]
+    pub prop_name: String,
+    pub prop_locked: bool,
+    pub locked_yaw: f32,
+}
+
+impl Default for PropHuntPlayerState {
+    fn default() -> Self {
+        Self {
+            team: PropHuntTeam::Prop,
+            alive: true,
+            hp: 5,
+            prop_id: 1,
+            prop_name: String::new(),
+            prop_locked: false,
+            locked_yaw: 0.0,
+        }
+    }
+}
+
+/// Authoritative Host -> Clients Prop Hunt snapshot (synced cleanly every change & heartbeat).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PropHuntSyncState {
+    pub phase: PropHuntPhase,
+    pub timer: f32,
+    pub round_number: u32,
+    pub winner: Option<PropHuntTeam>,
+    pub players: BTreeMap<u8, PropHuntPlayerState>,
+    pub scores: BTreeMap<u8, i32>,
+    pub taunts: Vec<TauntPing>,
+    pub banner_notice: Option<(String, f32)>,
+}
+
+/// Client -> Host Prop Hunt actions sent via `Packet::ModeAction`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum PropHuntClientAction {
+    Morph { prop_id: u32, prop_name: String },
+    SetLock { locked: bool, yaw: f32 },
+    Taunt { pos: [f32; 3], who: String },
+    HunterAttack { pos: [f32; 3], radius: f32 },
+    SwapTeam,
 }
 
 #[derive(Default)]
@@ -619,32 +1043,28 @@ pub struct PropHuntRuntime {
     pub taunt_cooldown: f32,
     pub auto_taunt_timer: f32,
     pub taunts: Vec<TauntPing>,
+    pub players: BTreeMap<u8, PropHuntPlayerState>,
     pub scores: BTreeMap<u8, i32>,
     pub winner: Option<PropHuntTeam>,
     pub world_props: Vec<WorldPropTemplate>,
     pub props_level_hash: u32,
     pub applied_hull_prop_id: u32,
     pub banner_notice: Option<(String, f32)>,
+    pub sync_dirty: bool,
 }
 
 impl PropHuntRuntime {
-    pub fn ensure_world_props_from_entities(
+    pub fn ensure_curated_props(
         &mut self,
         level_hash: u32,
         handles: &[WorldEntityHandle],
         draws: &[GpuDrawCommand],
+        char_cache: &mut CustomCharacterModelCache,
     ) {
         if self.props_level_hash == level_hash && !self.world_props.is_empty() {
             return;
         }
-        let mut extracted = extract_world_props_from_entities(handles, draws);
-        if extracted.len() < 8 {
-            let fallback = extract_world_props(draws);
-            for mut f in fallback {
-                f.prop_id = (extracted.len() + 1) as u32;
-                extracted.push(f);
-            }
-        }
+        let extracted = extract_curated_prop_hunt_props(handles, draws, char_cache);
         self.world_props = extracted;
         self.props_level_hash = level_hash;
         self.applied_hull_prop_id = 0;
@@ -658,8 +1078,22 @@ impl PropHuntRuntime {
         }
     }
 
-    /// True Garry's Mod Prop Hunt aim-to-morph: look at ANY real prop in the level (lightpost,
-    /// mailbox, barrel, bench, crate, sign, flowerpot!) and press `E` to morph directly into it!
+    pub fn ensure_world_props_from_entities(
+        &mut self,
+        level_hash: u32,
+        handles: &[WorldEntityHandle],
+        draws: &[GpuDrawCommand],
+    ) {
+        if self.props_level_hash == level_hash && !self.world_props.is_empty() {
+            return;
+        }
+        let mut dummy = CustomCharacterModelCache::default();
+        self.ensure_curated_props(level_hash, handles, draws, &mut dummy);
+    }
+
+    /// True Garry's Mod Prop Hunt aim-to-morph: look at ANY curated visible solid prop in the
+    /// level (lamp post, barrel, chest, bush, mailbox, bench, hydrant, crate, pot, chair...)
+    /// and press `E` to morph directly into it! Never morphs into invisible or non-prop objects.
     pub fn morph_to_aimed_world_prop(
         &mut self,
         eye: [f32; 3],
@@ -680,7 +1114,7 @@ impl PropHuntRuntime {
             let px = vx - forward[0] * along;
             let py = vy - forward[1] * along;
             let pz = vz - forward[2] * along;
-            let hit_r = wh.radius.clamp(0.45, 2.2);
+            let hit_r = wh.radius.clamp(0.45, 2.0);
             if px * px + py * py + pz * pz <= hit_r * hit_r && best.is_none_or(|(d, _)| along < d) {
                 best = Some((along, wh));
             }
@@ -688,7 +1122,8 @@ impl PropHuntRuntime {
         let Some((_, target)) = best else {
             return false;
         };
-        let one = extract_world_props_from_entities(std::slice::from_ref(target), draws);
+        let mut dummy = CustomCharacterModelCache::default();
+        let one = extract_curated_prop_hunt_props(std::slice::from_ref(target), draws, &mut dummy);
         let Some(mut tpl) = one.into_iter().next() else {
             return false;
         };
@@ -696,7 +1131,6 @@ impl PropHuntRuntime {
             self.banner_notice = Some((format!("{} is too large to morph into!", tpl.name), 1.6));
             return false;
         }
-        // Reuse existing matching prop template or register this aimed prop immediately
         if let Some(existing) = self.world_props.iter().find(|p| p.name.eq_ignore_ascii_case(&tpl.name)) {
             self.local_prop_id = existing.prop_id;
             self.banner_notice = Some((format!("Morphed into: {}", existing.name), 1.8));
@@ -708,6 +1142,7 @@ impl PropHuntRuntime {
             self.local_prop_id = new_id;
             self.banner_notice = Some((format!("Morphed into: {name}"), 1.8));
         }
+        self.sync_dirty = true;
         true
     }
 
@@ -728,6 +1163,17 @@ impl PropHuntRuntime {
     }
 
     pub fn start_round(&mut self, cfg: &PropHuntConfig, split_active: bool) {
+        self.start_round_online(cfg, &[0], 0, split_active);
+    }
+
+    /// Start an authoritative Prop Hunt round across ALL connected online players!
+    pub fn start_round_online(
+        &mut self,
+        cfg: &PropHuntConfig,
+        all_player_ids: &[u8],
+        local_id: u8,
+        split_active: bool,
+    ) {
         self.round_number = self.round_number.saturating_add(1);
         self.phase = PropHuntPhase::Hiding;
         self.timer = f32::from(cfg.hide_seconds.max(5));
@@ -740,8 +1186,61 @@ impl PropHuntRuntime {
         self.winner = None;
         self.auto_taunt_timer = f32::from(cfg.taunt_interval_seconds.max(10));
         self.taunts.clear();
+        self.players.clear();
 
-        if split_active {
+        let default_pid = self.world_props.first().map_or(1, |p| p.prop_id);
+        let default_pname = self
+            .world_props
+            .first()
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+
+        let mut ids: Vec<u8> = all_player_ids.to_vec();
+        if !ids.contains(&local_id) {
+            ids.push(local_id);
+        }
+        ids.sort_unstable();
+        ids.dedup();
+
+        if ids.len() >= 2 {
+            // Rotate hunter slot each round cleanly across all connected players
+            let num_hunters = (cfg.hunter_count as usize).clamp(1, ids.len().saturating_sub(1));
+            let start_idx = ((self.round_number as usize).saturating_sub(1)) % ids.len();
+            let mut hunter_set = HashSet::new();
+            for k in 0..num_hunters {
+                hunter_set.insert(ids[(start_idx + k) % ids.len()]);
+            }
+            for (i, &pid) in ids.iter().enumerate() {
+                let team = if hunter_set.contains(&pid) {
+                    PropHuntTeam::Hunter
+                } else {
+                    PropHuntTeam::Prop
+                };
+                let prop_entry = self
+                    .world_props
+                    .get(i % self.world_props.len().max(1));
+                self.players.insert(
+                    pid,
+                    PropHuntPlayerState {
+                        team,
+                        alive: true,
+                        hp: 5,
+                        prop_id: prop_entry.map_or(default_pid, |p| p.prop_id),
+                        prop_name: prop_entry
+                            .map(|p| p.name.clone())
+                            .unwrap_or_else(|| default_pname.clone()),
+                        prop_locked: false,
+                        locked_yaw: 0.0,
+                    },
+                );
+            }
+            if let Some(me) = self.players.get(&local_id) {
+                self.local_team = me.team;
+                self.local_prop_id = me.prop_id;
+                self.local_hp = me.hp;
+                self.local_alive = me.alive;
+            }
+        } else if split_active {
             if self.round_number % 2 == 1 {
                 self.local_team = PropHuntTeam::Hunter;
                 self.p2_team = PropHuntTeam::Prop;
@@ -749,14 +1248,246 @@ impl PropHuntRuntime {
                 self.local_team = PropHuntTeam::Prop;
                 self.p2_team = PropHuntTeam::Hunter;
             }
+            self.players.insert(
+                local_id,
+                PropHuntPlayerState {
+                    team: self.local_team,
+                    alive: true,
+                    hp: 5,
+                    prop_id: self.local_prop_id.max(default_pid),
+                    prop_name: default_pname,
+                    prop_locked: false,
+                    locked_yaw: 0.0,
+                },
+            );
         } else {
             self.local_team = PropHuntTeam::Prop;
             self.p2_team = PropHuntTeam::Hunter;
+            self.players.insert(
+                local_id,
+                PropHuntPlayerState {
+                    team: PropHuntTeam::Prop,
+                    alive: true,
+                    hp: 5,
+                    prop_id: self.local_prop_id.max(default_pid),
+                    prop_name: default_pname,
+                    prop_locked: false,
+                    locked_yaw: 0.0,
+                },
+            );
         }
+        self.applied_hull_prop_id = 0;
         self.banner_notice = Some((
             format!("ROUND {} — PROPS HIDE! ({}s)", self.round_number, cfg.hide_seconds),
             3.5,
         ));
+        self.sync_dirty = true;
+    }
+
+    pub fn sync_local_entry(&mut self, local_id: u8) {
+        let pname = self
+            .prop_by_id(self.local_prop_id)
+            .map(|p| p.name.clone())
+            .unwrap_or_default();
+        self.players.insert(
+            local_id,
+            PropHuntPlayerState {
+                team: self.local_team,
+                alive: self.local_alive,
+                hp: self.local_hp,
+                prop_id: self.local_prop_id,
+                prop_name: pname,
+                prop_locked: self.local_prop_locked,
+                locked_yaw: self.local_locked_yaw,
+            },
+        );
+    }
+
+    pub fn capture_sync_state(&self) -> PropHuntSyncState {
+        PropHuntSyncState {
+            phase: self.phase,
+            timer: self.timer,
+            round_number: self.round_number,
+            winner: self.winner,
+            players: self.players.clone(),
+            scores: self.scores.clone(),
+            taunts: self.taunts.clone(),
+            banner_notice: self.banner_notice.clone(),
+        }
+    }
+
+    pub fn apply_sync_state(&mut self, local_id: u8, sync: PropHuntSyncState) {
+        self.phase = sync.phase;
+        self.timer = sync.timer;
+        self.round_number = sync.round_number;
+        self.winner = sync.winner;
+        self.players = sync.players;
+        self.scores = sync.scores;
+        self.taunts = sync.taunts;
+        self.banner_notice = sync.banner_notice;
+        if let Some(me) = self.players.get(&local_id) {
+            if self.local_team != me.team {
+                self.applied_hull_prop_id = 0;
+            }
+            self.local_team = me.team;
+            self.local_alive = me.alive;
+            self.local_hp = me.hp;
+            if me.prop_id != 0 {
+                self.local_prop_id = self.resolve_prop_id(me.prop_id, &me.prop_name);
+            }
+            self.local_prop_locked = me.prop_locked;
+            self.local_locked_yaw = me.locked_yaw;
+        }
+    }
+
+    pub fn resolve_prop_id(&self, prop_id: u32, prop_name: &str) -> u32 {
+        if !prop_name.is_empty() {
+            if let Some(p) = self
+                .world_props
+                .iter()
+                .find(|p| p.name.eq_ignore_ascii_case(prop_name))
+            {
+                return p.prop_id;
+            }
+        }
+        if self.world_props.iter().any(|p| p.prop_id == prop_id) {
+            prop_id
+        } else {
+            self.world_props.first().map_or(prop_id, |p| p.prop_id)
+        }
+    }
+
+    pub fn prop_for_player(&self, player_id: u8) -> Option<(&WorldPropTemplate, &PropHuntPlayerState)> {
+        let st = self.players.get(&player_id)?;
+        if st.team != PropHuntTeam::Prop || !st.alive {
+            return None;
+        }
+        let pid = self.resolve_prop_id(st.prop_id, &st.prop_name);
+        let tpl = self.prop_by_id(pid).or_else(|| self.world_props.first())?;
+        Some((tpl, st))
+    }
+
+    /// Host-authoritative handler for remote client Prop Hunt actions (Morph, Lock, Taunt, HunterAttack, SwapTeam).
+    pub fn apply_client_action(
+        &mut self,
+        player_id: u8,
+        action: PropHuntClientAction,
+        player_positions: &HashMap<u8, [f32; 3]>,
+        cfg: &PropHuntConfig,
+    ) {
+        let default_pid = self.world_props.first().map_or(1, |p| p.prop_id);
+        let entry = self
+            .players
+            .entry(player_id)
+            .or_insert_with(|| PropHuntPlayerState {
+                prop_id: default_pid,
+                ..Default::default()
+            });
+        match action {
+            PropHuntClientAction::Morph { prop_id, prop_name } => {
+                if entry.team == PropHuntTeam::Prop && entry.alive {
+                    entry.prop_id = prop_id;
+                    entry.prop_name = prop_name;
+                    self.sync_dirty = true;
+                }
+            }
+            PropHuntClientAction::SetLock { locked, yaw } => {
+                if entry.team == PropHuntTeam::Prop && entry.alive {
+                    entry.prop_locked = locked;
+                    entry.locked_yaw = yaw;
+                    self.sync_dirty = true;
+                }
+            }
+            PropHuntClientAction::Taunt { pos, who } => {
+                self.taunts.push(TauntPing {
+                    pos,
+                    label: format!("♪ {who} whistled!"),
+                    remaining: 4.5,
+                });
+                self.sync_dirty = true;
+            }
+            PropHuntClientAction::SwapTeam => {
+                entry.team = match entry.team {
+                    PropHuntTeam::Prop => PropHuntTeam::Hunter,
+                    PropHuntTeam::Hunter => PropHuntTeam::Prop,
+                };
+                self.sync_dirty = true;
+            }
+            PropHuntClientAction::HunterAttack { pos, radius } => {
+                self.resolve_online_hunter_attack(player_id, pos, radius, player_positions, cfg);
+            }
+        }
+    }
+
+    /// Host-authoritative online Hunter attack check against ALL alive Props!
+    pub fn resolve_online_hunter_attack(
+        &mut self,
+        attacker_id: u8,
+        attack_pos: [f32; 3],
+        radius: f32,
+        player_positions: &HashMap<u8, [f32; 3]>,
+        cfg: &PropHuntConfig,
+    ) -> bool {
+        if self.phase != PropHuntPhase::Hunting {
+            return false;
+        }
+        let is_hunter = self
+            .players
+            .get(&attacker_id)
+            .is_some_and(|p| p.team == PropHuntTeam::Hunter && p.alive);
+        if !is_hunter {
+            return false;
+        }
+        let r_sq = radius * radius;
+        let mut hit_id: Option<u8> = None;
+        for (&pid, st) in &self.players {
+            if pid == attacker_id || st.team != PropHuntTeam::Prop || !st.alive {
+                continue;
+            }
+            let Some(&ppos) = player_positions.get(&pid) else {
+                continue;
+            };
+            let dx = ppos[0] - attack_pos[0];
+            let dy = (ppos[1] + 0.5) - attack_pos[1];
+            let dz = ppos[2] - attack_pos[2];
+            if dx * dx + dy * dy + dz * dz <= r_sq {
+                hit_id = Some(pid);
+                break;
+            }
+        }
+        if let Some(victim_id) = hit_id {
+            if let Some(victim) = self.players.get_mut(&victim_id) {
+                victim.hp = (victim.hp - 2).max(0);
+                if victim.hp == 0 {
+                    victim.alive = false;
+                    *self.scores.entry(attacker_id).or_insert(0) += 100;
+                    self.banner_notice = Some(("PROP CAUGHT!".into(), 2.2));
+                } else {
+                    self.banner_notice =
+                        Some((format!("HIT A REAL PROP! ({}/5 HP left)", victim.hp), 1.8));
+                }
+            }
+            let any_prop_alive = self
+                .players
+                .values()
+                .any(|p| p.team == PropHuntTeam::Prop && p.alive);
+            if !any_prop_alive {
+                self.winner = Some(PropHuntTeam::Hunter);
+                self.phase = PropHuntPhase::RoundOver;
+                self.timer = 6.0;
+                self.banner_notice = Some(("HUNTERS WIN! All Props caught!".into(), 5.0));
+            }
+            self.sync_dirty = true;
+            true
+        } else {
+            if cfg.wrong_shot_penalty > 0 {
+                if let Some(att) = self.players.get_mut(&attacker_id) {
+                    att.hp = (att.hp - i32::from(cfg.wrong_shot_penalty)).max(1);
+                }
+                self.sync_dirty = true;
+            }
+            false
+        }
     }
 
     pub fn cycle_local_prop(&mut self, dir: i32, cfg: &PropHuntConfig) {
@@ -943,20 +1674,28 @@ impl PropHuntRuntime {
         let hp = if is_p1 { self.local_hp } else { self.p2_hp };
 
         if self.is_hunter_blindfolded(is_p1) {
-            painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(8, 10, 18, 244));
+            // 100% opaque blackout curtain so Hunters CANNOT see through or peek at hiding Props!
+            painter.rect_filled(rect, 0.0, Color32::from_rgb(5, 7, 12));
             painter.text(
-                rect.center() - Vec2::new(0.0, 22.0),
+                rect.center() - Vec2::new(0.0, 26.0),
                 Align2::CENTER_CENTER,
-                "HUNTER BLINDFOLDED",
-                FontId::proportional(28.0),
+                "HUNTERS BLINDFOLDED",
+                FontId::proportional(32.0),
                 Color32::from_rgb(255, 190, 90),
             );
             painter.text(
-                rect.center() + Vec2::new(0.0, 16.0),
+                rect.center() + Vec2::new(0.0, 14.0),
                 Align2::CENTER_CENTER,
-                format!("Props are hiding... releasing in {:.0}s", self.timer.ceil()),
-                FontId::proportional(16.0),
-                Color32::from_rgb(215, 225, 240),
+                format!("Props are finding hiding spots... releasing in {:.0}s", self.timer.ceil()),
+                FontId::proportional(17.0),
+                Color32::from_rgb(220, 230, 245),
+            );
+            painter.text(
+                rect.center() + Vec2::new(0.0, 44.0),
+                Align2::CENTER_CENTER,
+                "Movement & camera locked until the Hide Phase ends",
+                FontId::proportional(13.0),
+                Color32::from_rgb(145, 155, 175),
             );
         }
 
@@ -1178,14 +1917,41 @@ pub struct SandboxDebris {
 }
 
 /// Non-destructive transform & visibility edits applied to EXISTING level NPCs & props!
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SandboxWorldEdit {
     pub pos_offset: [f32; 3],
     pub yaw_offset: f32,
     pub scale_mul: f32,
     pub removed: bool,
     pub base_center: [f32; 3],
+    #[serde(default = "default_half_extents")]
+    pub base_half_extents: [f32; 3],
     pub label: String,
+}
+
+/// Authoritative Host -> Clients Sandbox snapshot (synced cleanly across all peers).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SandboxSyncState {
+    pub seq: u32,
+    pub objects: Vec<SandboxObject>,
+    pub world_edits: HashMap<usize, SandboxWorldEdit>,
+}
+
+/// Client -> Host Sandbox actions sent via `Packet::ModeAction`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum SandboxClientAction {
+    SpawnWorldProp { prop_id: u32, pos: [f32; 3], yaw: f32, scale: f32 },
+    SpawnGlobalProp { global_prop_id: String, pos: [f32; 3], yaw: f32, scale: f32 },
+    SpawnCharacter { character_id: String, display_name: String, pos: [f32; 3], yaw: f32, scale: f32 },
+    MoveSpawned { id: u32, pos: [f32; 3], yaw: f32, vel: [f32; 3] },
+    ToggleFreeze { id: u32 },
+    RemoveSpawned { id: u32 },
+    ResizeSpawned { id: u32, scale: f32 },
+    ToggleAi { id: u32 },
+    SetThinned { id: u32, thinned: bool },
+    AttackAt { center: [f32; 3], radius: f32, damage: i32 },
+    SetWorldEdit { key: usize, edit: Option<SandboxWorldEdit> },
+    ClearAll,
 }
 
 /// Pickable handle for an existing entity/prop already in the level.
@@ -1248,6 +2014,9 @@ pub struct SandboxRuntime {
     pub global_prop_icons: HashMap<String, egui::TextureHandle>,
     pub char_icons: HashMap<String, egui::TextureHandle>,
     pub icon_failures: HashSet<String>,
+    pub sync_seq: u32,
+    pub sync_dirty: bool,
+    pub pending_client_actions: Vec<SandboxClientAction>,
 }
 
 impl Default for SandboxRuntime {
@@ -1285,7 +2054,129 @@ impl SandboxRuntime {
             global_prop_icons: HashMap::new(),
             char_icons: HashMap::new(),
             icon_failures: HashSet::new(),
+            sync_seq: 0,
+            sync_dirty: false,
+            pending_client_actions: Vec::new(),
         }
+    }
+
+    pub fn capture_sync_state(&mut self) -> SandboxSyncState {
+        self.sync_seq = self.sync_seq.wrapping_add(1).max(1);
+        SandboxSyncState {
+            seq: self.sync_seq,
+            objects: self.objects.clone(),
+            world_edits: self.world_edits.clone(),
+        }
+    }
+
+    pub fn apply_sync_state(&mut self, sync: SandboxSyncState) {
+        if sync.seq != 0 && self.sync_seq != 0 && sync.seq.wrapping_sub(self.sync_seq) >= 0x8000_0000 {
+            return;
+        }
+        self.sync_seq = sync.seq;
+        // Preserve locally grabbed object's live position if we are actively dragging it
+        let grabbed_spawned = match self.grabbed {
+            Some(SandboxGrabTarget::Spawned(id)) => self.objects.iter().find(|o| o.id == id).cloned(),
+            _ => None,
+        };
+        let grabbed_world = match self.grabbed {
+            Some(SandboxGrabTarget::WorldEntity(key)) => self.world_edits.get(&key).cloned().map(|e| (key, e)),
+            _ => None,
+        };
+        self.objects = sync.objects;
+        self.world_edits = sync.world_edits;
+        if let Some(local_obj) = grabbed_spawned {
+            if let Some(o) = self.objects.iter_mut().find(|o| o.id == local_obj.id) {
+                o.pos = local_obj.pos;
+                o.yaw = local_obj.yaw;
+            }
+        }
+        if let Some((k, e)) = grabbed_world {
+            self.world_edits.insert(k, e);
+        }
+        let max_id = self.objects.iter().map(|o| o.id).max().unwrap_or(0);
+        if self.next_object_id <= max_id {
+            self.next_object_id = max_id + 1;
+        }
+    }
+
+    /// Host-authoritative handler for Sandbox actions received from remote clients!
+    pub fn apply_client_action(
+        &mut self,
+        owner_id: u8,
+        action: SandboxClientAction,
+        cfg: &SandboxConfig,
+        char_cache: &mut CustomCharacterModelCache,
+    ) {
+        let prev_scale = self.spawn_scale;
+        match action {
+            SandboxClientAction::SpawnWorldProp { prop_id, pos, yaw, scale } => {
+                self.spawn_scale = scale;
+                let _ = self.spawn_prop(owner_id, prop_id, pos, yaw, cfg);
+                self.spawn_scale = prev_scale;
+            }
+            SandboxClientAction::SpawnGlobalProp { global_prop_id, pos, yaw, scale } => {
+                self.spawn_scale = scale;
+                let _ = self.spawn_global_prop(owner_id, global_prop_id, pos, yaw, cfg, char_cache);
+                self.spawn_scale = prev_scale;
+            }
+            SandboxClientAction::SpawnCharacter { character_id, display_name, pos, yaw, scale } => {
+                self.spawn_scale = scale;
+                let _ = self.spawn_character(owner_id, character_id, display_name, pos, yaw, cfg, char_cache);
+                self.spawn_scale = prev_scale;
+            }
+            SandboxClientAction::MoveSpawned { id, pos, yaw, vel } => {
+                if let Some(obj) = self.objects.iter_mut().find(|o| o.id == id) {
+                    obj.pos = pos;
+                    obj.yaw = yaw;
+                    obj.vel = vel;
+                    obj.grounded = false;
+                }
+            }
+            SandboxClientAction::ToggleFreeze { id } => {
+                if let Some(obj) = self.objects.iter_mut().find(|o| o.id == id) {
+                    obj.frozen = !obj.frozen;
+                    obj.vel = [0.0; 3];
+                }
+            }
+            SandboxClientAction::RemoveSpawned { id } => {
+                if let Some(idx) = self.objects.iter().position(|o| o.id == id) {
+                    self.objects.remove(idx);
+                }
+            }
+            SandboxClientAction::ResizeSpawned { id, scale } => {
+                if let Some(obj) = self.objects.iter_mut().find(|o| o.id == id) {
+                    obj.scale = scale.clamp(0.25, 4.0);
+                }
+            }
+            SandboxClientAction::ToggleAi { id } => {
+                if let Some(obj) = self.objects.iter_mut().find(|o| o.id == id) {
+                    obj.ai_enabled = !obj.ai_enabled;
+                }
+            }
+            SandboxClientAction::SetThinned { id, thinned } => {
+                if let Some(obj) = self.objects.iter_mut().find(|o| o.id == id) {
+                    obj.thinned = thinned;
+                }
+            }
+            SandboxClientAction::AttackAt { center, radius, damage } => {
+                self.apply_attack_at(center, radius, damage);
+            }
+            SandboxClientAction::SetWorldEdit { key, edit } => {
+                match edit {
+                    Some(e) => {
+                        self.world_edits.insert(key, e);
+                    }
+                    None => {
+                        self.world_edits.remove(&key);
+                    }
+                }
+            }
+            SandboxClientAction::ClearAll => {
+                self.clear_all();
+            }
+        }
+        self.sync_dirty = true;
     }
 
     pub fn ensure_world_props_from_entities(
@@ -1385,6 +2276,16 @@ impl SandboxRuntime {
             chatter_timer: 0.0,
         });
         self.undo_stack.push(SandboxUndoEntry::Spawned(id));
+        self.sync_dirty = true;
+        self.pending_client_actions.push(SandboxClientAction::SpawnGlobalProp {
+            global_prop_id: match &self.objects.last().unwrap().kind {
+                SandboxObjectKind::GlobalProp(s) => s.clone(),
+                _ => String::new(),
+            },
+            pos,
+            yaw,
+            scale,
+        });
         let tag = if tpl.explosive { " [EXPLOSIVE]" } else if tpl.breakable { " [BREAKABLE]" } else { "" };
         self.notice = Some((format!("Spawned {label}{tag} (#{id})"), 2.0));
         Some(id)
@@ -1437,6 +2338,13 @@ impl SandboxRuntime {
             chatter_timer: 0.0,
         });
         self.undo_stack.push(SandboxUndoEntry::Spawned(id));
+        self.sync_dirty = true;
+        self.pending_client_actions.push(SandboxClientAction::SpawnWorldProp {
+            prop_id,
+            pos,
+            yaw,
+            scale,
+        });
         let tag = if explosive { " [EXPLOSIVE]" } else if breakable { " [BREAKABLE]" } else { "" };
         self.notice = Some((format!("Spawned {label}{tag} (#{id})"), 2.0));
         Some(id)
@@ -1486,6 +2394,17 @@ impl SandboxRuntime {
             chatter_timer: 4.0 + ((id % 4) as f32) * 2.0,
         });
         self.undo_stack.push(SandboxUndoEntry::Spawned(id));
+        self.sync_dirty = true;
+        self.pending_client_actions.push(SandboxClientAction::SpawnCharacter {
+            character_id: match &self.objects.last().unwrap().kind {
+                SandboxObjectKind::Character(s) => s.clone(),
+                _ => String::new(),
+            },
+            display_name: display_name.clone(),
+            pos,
+            yaw,
+            scale,
+        });
         self.notice = Some((format!("Spawned NPC {display_name} (#{id})"), 2.0));
         Some(id)
     }
@@ -1499,6 +2418,8 @@ impl SandboxRuntime {
                     }
                     if let Some(pos) = self.objects.iter().position(|o| o.id == id) {
                         let removed = self.objects.remove(pos);
+                        self.sync_dirty = true;
+                        self.pending_client_actions.push(SandboxClientAction::RemoveSpawned { id });
                         self.notice = Some((format!("Undid {}", removed.label), 1.8));
                         return true;
                     }
@@ -1507,6 +2428,7 @@ impl SandboxRuntime {
                     if self.grabbed == Some(SandboxGrabTarget::WorldEntity(key)) {
                         self.grabbed = None;
                     }
+                    let sync_prev = previous.clone();
                     match previous {
                         Some(prev) => {
                             self.world_edits.insert(key, prev);
@@ -1515,6 +2437,11 @@ impl SandboxRuntime {
                             self.world_edits.remove(&key);
                         }
                     }
+                    self.sync_dirty = true;
+                    self.pending_client_actions.push(SandboxClientAction::SetWorldEdit {
+                        key,
+                        edit: sync_prev,
+                    });
                     self.notice = Some(("Undid level object edit".into(), 1.8));
                     return true;
                 }
@@ -1537,6 +2464,8 @@ impl SandboxRuntime {
         self.world_edits.clear();
         self.undo_stack.clear();
         self.grabbed = None;
+        self.sync_dirty = true;
+        self.pending_client_actions.push(SandboxClientAction::ClearAll);
         self.notice = Some(("Cleaned up all Sandbox objects & restored level props.".into(), 2.2));
     }
 
@@ -1714,15 +2643,27 @@ impl SandboxRuntime {
                     ];
                     obj.grounded = false;
                     obj.yaw += rotate_delta;
+                    let moved_pos = obj.pos;
+                    let moved_yaw = obj.yaw;
+                    let moved_vel = obj.vel;
+                    self.sync_dirty = true;
+                    self.pending_client_actions.push(SandboxClientAction::MoveSpawned {
+                        id,
+                        pos: moved_pos,
+                        yaw: moved_yaw,
+                        vel: moved_vel,
+                    });
                 } else {
                     self.grabbed = None;
                 }
             }
             Some(SandboxGrabTarget::WorldEntity(key)) => {
                 if let Some(wh) = world_handles.iter().find(|h| h.key == key) {
+                    let r = (wh.radius * 0.68).clamp(0.28, 2.2);
                     let edit = self.world_edits.entry(key).or_insert_with(|| SandboxWorldEdit {
                         scale_mul: 1.0,
                         base_center: wh.center,
+                        base_half_extents: [r, r, r],
                         label: wh.label.clone(),
                         ..Default::default()
                     });
@@ -1732,6 +2673,12 @@ impl SandboxRuntime {
                         target_pt[2] - edit.base_center[2],
                     ];
                     edit.yaw_offset += rotate_delta;
+                    let cloned = edit.clone();
+                    self.sync_dirty = true;
+                    self.pending_client_actions.push(SandboxClientAction::SetWorldEdit {
+                        key,
+                        edit: Some(cloned),
+                    });
                 } else {
                     self.grabbed = None;
                 }
@@ -1751,6 +2698,8 @@ impl SandboxRuntime {
                 if obj.frozen {
                     self.grabbed = None;
                 }
+                self.sync_dirty = true;
+                self.pending_client_actions.push(SandboxClientAction::ToggleFreeze { id });
             }
         } else if self.grabbed.is_some() {
             self.grabbed = None;
@@ -1772,6 +2721,8 @@ impl SandboxRuntime {
             (SandboxTool::Remover, SandboxGrabTarget::Spawned(id)) => {
                 if let Some(idx) = self.objects.iter().position(|o| o.id == id) {
                     let lbl = self.objects.remove(idx).label;
+                    self.sync_dirty = true;
+                    self.pending_client_actions.push(SandboxClientAction::RemoveSpawned { id });
                     self.notice = Some((format!("Removed {lbl}"), 1.5));
                 }
             }
@@ -1780,14 +2731,19 @@ impl SandboxRuntime {
                 let wh = world_handles.iter().find(|h| h.key == key);
                 let lbl = wh.map(|h| h.label.clone()).unwrap_or_else(|| format!("Level Object #{key}"));
                 let base_center = wh.map(|h| h.center).unwrap_or([0.0; 3]);
+                let r = wh.map(|h| (h.radius * 0.68).clamp(0.28, 2.2)).unwrap_or(0.5);
                 let entry = self.world_edits.entry(key).or_insert_with(|| SandboxWorldEdit {
                     scale_mul: 1.0,
                     base_center,
+                    base_half_extents: [r, r, r],
                     label: lbl.clone(),
                     ..Default::default()
                 });
                 entry.removed = true;
+                let cloned = entry.clone();
                 self.undo_stack.push(SandboxUndoEntry::WorldEdit { key, previous: prev });
+                self.sync_dirty = true;
+                self.pending_client_actions.push(SandboxClientAction::SetWorldEdit { key, edit: Some(cloned) });
                 self.notice = Some((format!("Removed level object: {lbl} (Z to Undo)"), 1.8));
             }
             (SandboxTool::Duplicator, SandboxGrabTarget::Spawned(id)) => {
@@ -1857,30 +2813,40 @@ impl SandboxRuntime {
                 if let Some(obj) = self.objects.iter_mut().find(|o| o.id == id) {
                     let mul = if secondary { 0.8 } else { 1.25 };
                     obj.scale = (obj.scale * mul).clamp(0.25, 4.0);
-                    self.notice = Some((format!("{} scale: {:.2}x", obj.label, obj.scale), 1.4));
+                    let sc = obj.scale;
+                    self.sync_dirty = true;
+                    self.pending_client_actions.push(SandboxClientAction::ResizeSpawned { id, scale: sc });
+                    self.notice = Some((format!("{} scale: {:.2}x", obj.label, sc), 1.4));
                 }
             }
             (SandboxTool::Resizer, SandboxGrabTarget::WorldEntity(key)) => {
                 let prev = self.world_edits.get(&key).cloned();
                 let wh = world_handles.iter().find(|h| h.key == key);
                 let base_center = wh.map(|h| h.center).unwrap_or([0.0; 3]);
+                let r = wh.map(|h| (h.radius * 0.68).clamp(0.28, 2.2)).unwrap_or(0.5);
                 let lbl = wh.map(|h| h.label.clone()).unwrap_or_else(|| format!("Level Object #{key}"));
                 let edit = self.world_edits.entry(key).or_insert_with(|| SandboxWorldEdit {
                     scale_mul: 1.0,
                     base_center,
+                    base_half_extents: [r, r, r],
                     label: lbl.clone(),
                     ..Default::default()
                 });
                 let mul = if secondary { 0.8 } else { 1.25 };
                 edit.scale_mul = (edit.scale_mul * mul).clamp(0.25, 4.0);
                 let sc = edit.scale_mul;
+                let cloned = edit.clone();
                 self.undo_stack.push(SandboxUndoEntry::WorldEdit { key, previous: prev });
+                self.sync_dirty = true;
+                self.pending_client_actions.push(SandboxClientAction::SetWorldEdit { key, edit: Some(cloned) });
                 self.notice = Some((format!("{lbl} scale: {sc:.2}x"), 1.4));
             }
             (SandboxTool::NpcAiToggle, SandboxGrabTarget::Spawned(id)) => {
                 if let Some(obj) = self.objects.iter_mut().find(|o| o.id == id) {
                     obj.ai_enabled = !obj.ai_enabled;
                     let st = if obj.ai_enabled { "ALIVE (Wandering)" } else { "STATUE (Idle)" };
+                    self.sync_dirty = true;
+                    self.pending_client_actions.push(SandboxClientAction::ToggleAi { id });
                     self.notice = Some((format!("{} AI: {st}", obj.label), 1.6));
                 }
             }
@@ -1921,6 +2887,7 @@ impl SandboxRuntime {
             }
         }
 
+        let any_changed = !to_shatter.is_empty() || !explosions.is_empty();
         for id in to_shatter {
             self.shatter_object(id);
         }
@@ -1944,14 +2911,27 @@ impl SandboxRuntime {
                 }
             }
         }
+        self.pending_client_actions.push(SandboxClientAction::AttackAt {
+            center,
+            radius,
+            damage,
+        });
+        if any_changed {
+            self.sync_dirty = true;
+        }
     }
 
     /// Paint (ink=0) restores thinned props solid; Thinner (ink=1) thins props transparent/pass-through!
     pub fn apply_brush_at(&mut self, eye: [f32; 3], forward: [f32; 3], is_thinner: bool) {
         if let Some((SandboxGrabTarget::Spawned(id), _)) = self.pick_target(eye, forward, 10.0, &[]) {
             if let Some(obj) = self.objects.iter_mut().find(|o| o.id == id) {
-                if matches!(obj.kind, SandboxObjectKind::WorldProp(_)) {
+                if matches!(obj.kind, SandboxObjectKind::WorldProp(_)) && obj.thinned != is_thinner {
                     obj.thinned = is_thinner;
+                    self.sync_dirty = true;
+                    self.pending_client_actions.push(SandboxClientAction::SetThinned {
+                        id,
+                        thinned: is_thinner,
+                    });
                 }
             }
         }
@@ -2212,14 +3192,73 @@ impl SandboxRuntime {
         pushed
     }
 
+    /// Solid Player-vs-Sandbox-Object AND moved-level-object collision!
+    /// Pass `collision_moved_keys` (existing level entity keys whose real Havok bodies were moved);
+    /// any moved level object WITHOUT a dedicated Havok owner automatically gets solid AABB collision
+    /// at its new position so NO moved level object is ever walk-through!
+    pub fn resolve_player_vs_objects_with_fallback(
+        &self,
+        player: &mut Player,
+        havok_backed_keys: &HashSet<usize>,
+    ) -> bool {
+        let mut pushed = self.resolve_player_vs_objects(player);
+        let player_r = 0.38f32;
+        let player_h = 1.05f32;
+        for (&key, edit) in &self.world_edits {
+            if edit.removed || havok_backed_keys.contains(&key) {
+                continue;
+            }
+            if self.grabbed == Some(SandboxGrabTarget::WorldEntity(key)) {
+                continue;
+            }
+            let sc = edit.scale_mul.clamp(0.25, 4.0);
+            let hx = (edit.base_half_extents[0] * sc).clamp(0.25, 3.0);
+            let hy = (edit.base_half_extents[1] * sc).clamp(0.25, 3.0);
+            let hz = (edit.base_half_extents[2] * sc).clamp(0.25, 3.0);
+            let cx = edit.base_center[0] + edit.pos_offset[0];
+            let cy = edit.base_center[1] + edit.pos_offset[1];
+            let cz = edit.base_center[2] + edit.pos_offset[2];
+            let top_y = cy + hy;
+            let bot_y = cy - hy;
+
+            let dx = player.position[0] - cx;
+            let dz = player.position[2] - cz;
+            let overlap_x = (hx + player_r) - dx.abs();
+            let overlap_z = (hz + player_r) - dz.abs();
+            if overlap_x <= 0.0 || overlap_z <= 0.0 {
+                continue;
+            }
+            if player.position[1] + player_h < bot_y || player.position[1] > top_y + 0.14 {
+                continue;
+            }
+            if player.position[1] >= top_y - 0.34 && player.velocity[1] <= 0.5 {
+                player.position[1] = top_y;
+                if player.velocity[1] < 0.0 {
+                    player.velocity[1] = 0.0;
+                }
+                player.grounded = true;
+                pushed = true;
+            } else {
+                if overlap_x < overlap_z {
+                    player.position[0] += if dx >= 0.0 { overlap_x } else { -overlap_x };
+                } else {
+                    player.position[2] += if dz >= 0.0 { overlap_z } else { -overlap_z };
+                }
+                pushed = true;
+            }
+        }
+        pushed
+    }
+
     /// Synchronize real level collision bodies for every moved, rotated, removed, or undone level entity!
-    /// Calls `apply(key, pos_offset, rotation_xyzw, present_in_world)` for all active edits and restores
-    /// identity transform + presence for any entity whose edit was undone or cleared.
+    /// Computes the exact pivot-compensated rigid delta (`t = base_center + pos_offset - R * base_center`)
+    /// so rotated level objects stay 100% aligned with their visual mesh!
+    /// `apply(key, translation, rotation_xyzw, present_in_world)` returns `true` if the level engine
+    /// found & updated real Havok collision owners for `key`.
     pub fn sync_world_collisions(
         &mut self,
-        mut apply: impl FnMut(usize, [f32; 3], [f32; 4], bool),
-    ) {
-        // Restore any entity whose edit was undone or cleared
+        mut apply: impl FnMut(usize, [f32; 3], [f32; 4], bool) -> bool,
+    ) -> HashSet<usize> {
         let stale: Vec<usize> = self
             .synced_world_collisions
             .iter()
@@ -2227,16 +3266,31 @@ impl SandboxRuntime {
             .filter(|k| !self.world_edits.contains_key(k))
             .collect();
         for key in stale {
-            apply(key, [0.0; 3], [0.0, 0.0, 0.0, 1.0], true);
+            let _ = apply(key, [0.0; 3], [0.0, 0.0, 0.0, 1.0], true);
             self.synced_world_collisions.remove(&key);
         }
-        // Push current Physgun/Remover transform & visibility to real collision shapes
+        let mut havok_backed = HashSet::new();
         for (&key, edit) in &self.world_edits {
             let half = edit.yaw_offset * 0.5;
             let q = [0.0, half.sin(), 0.0, half.cos()];
-            apply(key, edit.pos_offset, q, !edit.removed);
+            // Rigid transform rotating around `edit.base_center` then translating by `edit.pos_offset`:
+            // p' = R * (p - c) + c + offset = R * p + (c + offset - R * c)
+            let (sy, cy) = edit.yaw_offset.sin_cos();
+            let cx = edit.base_center[0];
+            let cz = edit.base_center[2];
+            let rcx = cx * cy + cz * sy;
+            let rcz = -cx * sy + cz * cy;
+            let translation = [
+                cx + edit.pos_offset[0] - rcx,
+                edit.pos_offset[1],
+                cz + edit.pos_offset[2] - rcz,
+            ];
+            if apply(key, translation, q, !edit.removed) {
+                havok_backed.insert(key);
+            }
             self.synced_world_collisions.insert(key);
         }
+        havok_backed
     }
 
     /// Apply non-destructive Physgun/Remover/Resizer edits to existing level draws!
@@ -3002,12 +4056,115 @@ mod tests {
     #[test]
     fn lobby_settings_roundtrip_json() {
         let mut s = LobbySettings::default();
+        assert!(s.public_lobby, "Public lobby must be ON by default");
         s.game_mode = GameMode::PropHunt;
         s.custom_characters_enabled = true;
         s.prop_hunt.hide_seconds = 40;
         let bytes = s.encode();
         let decoded = LobbySettings::decode(&bytes).expect("decode lobby settings");
         assert_eq!(s, decoded);
+    }
+
+    #[test]
+    fn curated_prop_hunt_accepts_iconic_props_and_rejects_invisible_fx() {
+        assert!(curated_prop_hunt_match("MS_StreetLamp_01a", &[]).is_some());
+        assert!(curated_prop_hunt_match("GV_Wooden_Barrel_02", &[]).is_some());
+        assert!(curated_prop_hunt_match("Treasure_Chest_01", &[]).is_some());
+        assert!(curated_prop_hunt_match("Garden_Bush_03", &[]).is_some());
+        assert!(curated_prop_hunt_match("MeanStreet_Mailbox", &[]).is_some());
+        // Reject triggers, FX, shadows, walls, characters, invisible proxies
+        assert!(curated_prop_hunt_match("Trigger_Volume_01", &[]).is_none());
+        assert!(curated_prop_hunt_match("FX_Spark_Emitter", &[]).is_none());
+        assert!(curated_prop_hunt_match("SPL_hiddenSurface_Proxy", &[]).is_none());
+        assert!(curated_prop_hunt_match("Building_Wall_North", &[]).is_none());
+        assert!(curated_prop_hunt_match("Gremlin_Gus_NPC", &[]).is_none());
+    }
+
+    #[test]
+    fn online_prop_hunt_syncs_roles_morphs_and_hunter_elimination() {
+        let mut host = PropHuntRuntime::default();
+        let mut client = PropHuntRuntime::default();
+        let cfg = PropHuntConfig {
+            hide_seconds: 10,
+            round_seconds: 60,
+            hunter_count: 1,
+            ..Default::default()
+        };
+        host.start_round_online(&cfg, &[0, 1], 0, false);
+        assert_eq!(host.players.get(&0).unwrap().team, PropHuntTeam::Hunter);
+        assert_eq!(host.players.get(&1).unwrap().team, PropHuntTeam::Prop);
+
+        // Client morphs and locks rotation -> host applies -> broadcasts sync
+        let mut positions = HashMap::new();
+        positions.insert(0, [0.0, 0.0, 0.0]);
+        positions.insert(1, [1.5, 0.0, 0.0]);
+        host.apply_client_action(
+            1,
+            PropHuntClientAction::Morph { prop_id: 4, prop_name: "Barrel".into() },
+            &positions,
+            &cfg,
+        );
+        host.apply_client_action(
+            1,
+            PropHuntClientAction::SetLock { locked: true, yaw: 1.25 },
+            &positions,
+            &cfg,
+        );
+        let sync = host.capture_sync_state();
+        client.apply_sync_state(1, sync);
+        assert_eq!(client.local_team, PropHuntTeam::Prop);
+        assert!(client.local_prop_locked);
+        assert!((client.local_locked_yaw - 1.25).abs() < 1e-4);
+
+        // Advance past Hide Phase -> Hunter attacks and eliminates remote Prop!
+        host.tick(11.0, &cfg, false, [0.0; 3]);
+        assert_eq!(host.phase, PropHuntPhase::Hunting);
+        assert!(host.resolve_online_hunter_attack(0, [0.0, 0.0, 0.0], 3.0, &positions, &cfg));
+        assert!(host.resolve_online_hunter_attack(0, [0.0, 0.0, 0.0], 3.0, &positions, &cfg));
+        assert!(host.resolve_online_hunter_attack(0, [0.0, 0.0, 0.0], 3.0, &positions, &cfg));
+        assert_eq!(host.phase, PropHuntPhase::RoundOver);
+        assert_eq!(host.winner, Some(PropHuntTeam::Hunter));
+        assert!(!host.players.get(&1).unwrap().alive);
+    }
+
+    #[test]
+    fn sandbox_pivot_compensated_collision_sync_and_bidirectional_sync() {
+        let mut host = SandboxRuntime::new();
+        let mut client = SandboxRuntime::new();
+        let cfg = SandboxConfig::default();
+        let mut cache = CustomCharacterModelCache::default();
+        let edit = SandboxWorldEdit {
+            pos_offset: [3.0, 1.0, -2.0],
+            yaw_offset: std::f32::consts::FRAC_PI_2,
+            scale_mul: 1.0,
+            removed: false,
+            base_center: [10.0, 2.0, 5.0],
+            base_half_extents: [0.6, 0.6, 0.6],
+            label: "Barrel".into(),
+        };
+        host.apply_client_action(
+            1,
+            SandboxClientAction::SetWorldEdit { key: 42, edit: Some(edit) },
+            &cfg,
+            &mut cache,
+        );
+        let sync = host.capture_sync_state();
+        client.apply_sync_state(sync);
+        assert!(client.world_edits.contains_key(&42));
+
+        // Verify pivot compensation rotates base_center=(10,2,5) cleanly to (13,3,3)
+        let mut captured = None;
+        let backed = client.sync_world_collisions(|key, trans, rot, present| {
+            captured = Some((key, trans, rot, present));
+            true
+        });
+        assert!(backed.contains(&42));
+        let (k, t, _q, present) = captured.unwrap();
+        assert_eq!(k, 42);
+        assert!(present);
+        // Apply R_y(90 deg) to (10, 2, 5): x' = 10*0 + 5*1 = 5, z' = -10*1 + 5*0 = -10
+        // So translation = (10+3 - 5, 1, 5-2 - (-10)) = (8, 1, 13) -> maps (10,2,5) -> (5+8, 2+1, -10+13) = (13, 3, 3)!
+        assert!((t[0] - 8.0).abs() < 1e-3 && (t[1] - 1.0).abs() < 1e-3 && (t[2] - 13.0).abs() < 1e-3, "t={t:?}");
     }
 
     #[test]

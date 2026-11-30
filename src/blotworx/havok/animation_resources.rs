@@ -386,6 +386,51 @@ impl Resources {
         };
         clip.sample_bones(&rig, t).ok()
     }
+    /// Pick a real Havok locomotion or spin-attack clip hash (spin, jump/fall, run, walk, idle)
+    /// from loaded player clips — never returning random graph-table clips.
+    pub fn locomotion_clip_hash_full(
+        &self,
+        speed: f32,
+        grounded: bool,
+        vy: f32,
+        spinning: bool,
+    ) -> u32 {
+        if spinning {
+            let mut best_spin: Option<(i32, usize, &str)> = None;
+            for name in self.names.keys() {
+                let lower = name.to_ascii_lowercase();
+                let stem = lower
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(&lower)
+                    .trim_end_matches(".hkx");
+                if stem.contains("ear") || stem.contains("face") || stem.contains("igc") || stem.contains("cinematic") {
+                    continue;
+                }
+                let score = if stem == "mickey_spin_attack" || stem.contains("spin_attack") || stem.contains("attack_spin") {
+                    100
+                } else if stem.contains("spin") && !stem.contains("spinner") && !stem.contains("recover") {
+                    85
+                } else {
+                    0
+                };
+                if score > 0 {
+                    let better = match best_spin {
+                        None => true,
+                        Some((bs, bl, _)) => score > bs || (score == bs && stem.len() < bl),
+                    };
+                    if better {
+                        best_spin = Some((score, stem.len(), name.as_str()));
+                    }
+                }
+            }
+            if let Some((_, _, name)) = best_spin {
+                return Self::clip_name_hash(name);
+            }
+        }
+        self.locomotion_clip_hash(speed, grounded, vy)
+    }
+
     /// Pick a real Havok locomotion clip hash (jump/fall, run, walk, idle) from loaded player clips.
     pub fn locomotion_clip_hash(&self, speed: f32, grounded: bool, vy: f32) -> u32 {
         let mut best: Option<(i32, usize, &str)> = None;

@@ -215,6 +215,12 @@ pub enum Packet {
         mode: u8,
         payload: Vec<u8>,
     },
+    /// Client -> Host: game-mode action payload (Prop Hunt morph/lock/taunt/hit or Sandbox spawn/edit/remove).
+    ModeAction {
+        mode: u8,
+        player_id: u8,
+        payload: Vec<u8>,
+    },
 }
 
 const TAG_JOIN_REQ: u8 = 1;
@@ -235,6 +241,7 @@ const TAG_LEVEL_TRANSITION_REQ: u8 = 15;
 const TAG_LOBBY_CONFIG: u8 = 16;
 const TAG_CHARACTER_SYNC: u8 = 17;
 const TAG_MODE_SYNC: u8 = 18;
+const TAG_MODE_ACTION: u8 = 19;
 
 fn put_u8(out: &mut Vec<u8>, v: u8) {
     out.push(v);
@@ -496,6 +503,18 @@ impl Packet {
                 put_u16(&mut out, len as u16);
                 out.extend_from_slice(&payload[..len]);
             }
+            Packet::ModeAction {
+                mode,
+                player_id,
+                payload,
+            } => {
+                put_u8(&mut out, TAG_MODE_ACTION);
+                put_u8(&mut out, *mode);
+                put_u8(&mut out, *player_id);
+                let len = payload.len().min(60_000);
+                put_u16(&mut out, len as u16);
+                out.extend_from_slice(&payload[..len]);
+            }
         }
         out
     }
@@ -627,6 +646,17 @@ impl Packet {
                 let payload = r.take(len)?.to_vec();
                 Some(Packet::ModeSync { mode, payload })
             }
+            TAG_MODE_ACTION => {
+                let mode = r.u8()?;
+                let player_id = r.u8()?;
+                let len = r.u16()? as usize;
+                let payload = r.take(len)?.to_vec();
+                Some(Packet::ModeAction {
+                    mode,
+                    player_id,
+                    payload,
+                })
+            }
             _ => None,
         }
     }
@@ -688,6 +718,11 @@ mod tests {
                 pos: [-10.0, 1.0, 4.0],
                 level_hash: 0x12345678,
                 ulaw: vec![0x7f; 320],
+            },
+            Packet::ModeAction {
+                mode: 1,
+                player_id: 3,
+                payload: b"{\"SwapTeam\":null}".to_vec(),
             },
         ];
         for p in pkts {

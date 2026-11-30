@@ -12,21 +12,57 @@ use super::protocol::{
 };
 use super::relay::{self, RelayConn};
 use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     net::{SocketAddr, ToSocketAddrs, UdpSocket},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const TIMEOUT_SECS: u64 = 12;
-const SNAPSHOT_INTERVAL_MS: u64 = 33; // ~30 Hz world snapshots
+const SNAPSHOT_INTERVAL_MS: u64 = 25; // 40 Hz world snapshots for ultra-smooth online motion
 const HEARTBEAT_INTERVAL_MS: u64 = 2000;
+const PUBLIC_ANNOUNCE_INTERVAL_SECS: u64 = 6;
+const PUBLIC_LOBBY_TTL_SECS: u64 = 35;
 const PROXIMITY_RELAY_MAX_SQ: f32 = 75.0 * 75.0; // relay voice within generous 75m radius; client attenuates precisely
+
+fn unix_secs_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Public lobby announcement published to the built-in Lobby Browser when `public_lobby == true`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicLobbyListing {
+    pub room_code: String,
+    pub lobby_name: String,
+    pub host_name: String,
+    pub game: String,
+    pub game_mode: String,
+    pub level_name: String,
+    pub players: u8,
+    pub max_players: u8,
+    pub version: String,
+    pub updated_unix_secs: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PublicLobbyMeta {
+    pub public: bool,
+    pub lobby_name: String,
+    pub host_name: String,
+    pub game: String,
+    pub game_mode: String,
+    pub level_name: String,
+    pub max_players: u8,
+}
 
 fn unique_tag(prefix: &str) -> String {
     let nanos = SystemTime::now()
@@ -170,6 +206,34 @@ impl ServerTransport {
             }
         }
     }
+    fn publish_public_listing(&mut self, listing: &PublicLobbyListing) {
+        if let ServerTransport::Relay {
+            conn, room_code, ..
+        } = self
+        {
+            if let Ok(bytes) = serde_json::to_vec(listing) {
+                let topic = relay::topic_public_lobby(room_code);
+                let _ = conn.publish_retained(&topic, &bytes);
+            }
+        }
+    }
+
+    fn clear_public_listing(&mut self) {
+        if let ServerTransport::Relay {
+            conn, room_code, ..
+        } = self
+        {
+            let topic = relay::topic_public_lobby(room_code);
+            let _ = conn.clear_retained(&topic);
+        }
+    }
+
+    fn room_code_owned(&self) -> Option<String> {
+        match self {
+            ServerTransport::Relay { room_code, .. } => Some(room_code.clone()),
+            ServerTransport::Udp(_) => None,
+        }
+    }
 }
 
 // ------------------------------------------------------------------ Host Server
@@ -178,6 +242,7 @@ struct ServerSlot {
     addr: PeerAddr,
     info: PlayerInfo,
     state: NetPlayerState,
+    last_seq: u32,
     last_seen: Instant,
 }
 
@@ -187,12 +252,21 @@ pub struct HostServer {
     pub room_code: Option<String>,
     pub broker_addr: Option<String>,
     pub session_id: String,
+    public_meta: Arc<Mutex<PublicLobbyMeta>>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
 impl HostServer {
     /// Start an online lobby using the zero-port-forwarding Room Code relay (default).
     pub fn start_online(raw_room_code: String, initial_level: String) -> Result<Self> {
+        Self::start_online_with_meta(raw_room_code, initial_level, PublicLobbyMeta::default())
+    }
+
+    pub fn start_online_with_meta(
+        raw_room_code: String,
+        initial_level: String,
+        meta: PublicLobbyMeta,
+    ) -> Result<Self> {
         let room_code = {
             let norm = relay::normalize_room_code(&raw_room_code);
             if norm.len() >= 4 {
@@ -214,6 +288,8 @@ impl HostServer {
         let r_flag = running.clone();
         let sid = session_id.clone();
         let rc_thread = room_code.clone();
+        let public_meta = Arc::new(Mutex::new(meta));
+        let meta_thread = public_meta.clone();
 
         let transport = ServerTransport::Relay {
             conn,
@@ -224,7 +300,7 @@ impl HostServer {
 
         let handle = thread::Builder::new()
             .name("blotworx-mp-relay-host".into())
-            .spawn(move || server_loop(transport, sid, initial_level, r_flag))
+            .spawn(move || server_loop(transport, sid, initial_level, meta_thread, r_flag))
             .context("Spawn multiplayer online host thread")?;
 
         Ok(Self {
@@ -233,8 +309,16 @@ impl HostServer {
             room_code: Some(room_code),
             broker_addr: Some(broker_addr),
             session_id,
+            public_meta,
             handle: Some(handle),
         })
+    }
+
+    /// Update live public lobby listing metadata (public/private toggle, game mode, map, lobby name).
+    pub fn update_public_meta(&self, meta: PublicLobbyMeta) {
+        if let Ok(mut guard) = self.public_meta.lock() {
+            *guard = meta;
+        }
     }
 
     /// Start a direct LAN UDP server on `port` (optional fallback for local networks).
@@ -254,10 +338,20 @@ impl HostServer {
         let running = Arc::new(AtomicBool::new(true));
         let r_flag = running.clone();
         let sid = session_id.clone();
+        let public_meta = Arc::new(Mutex::new(PublicLobbyMeta::default()));
+        let meta_thread = public_meta.clone();
 
         let handle = thread::Builder::new()
             .name("blotworx-mp-udp-host".into())
-            .spawn(move || server_loop(ServerTransport::Udp(socket), sid, initial_level, r_flag))
+            .spawn(move || {
+                server_loop(
+                    ServerTransport::Udp(socket),
+                    sid,
+                    initial_level,
+                    meta_thread,
+                    r_flag,
+                )
+            })
             .context("Spawn multiplayer LAN host thread")?;
 
         Ok(Self {
@@ -266,6 +360,7 @@ impl HostServer {
             room_code: None,
             broker_addr: None,
             session_id,
+            public_meta,
             handle: Some(handle),
         })
     }
@@ -284,6 +379,7 @@ fn server_loop(
     mut transport: ServerTransport,
     session_id: String,
     mut host_level: String,
+    public_meta: Arc<Mutex<PublicLobbyMeta>>,
     running: Arc<AtomicBool>,
 ) {
     let mut slots: [Option<ServerSlot>; MAX_PLAYERS] = std::array::from_fn(|_| None);
@@ -292,6 +388,10 @@ fn server_loop(
     let mut next_msg_id: u32 = 1;
     let mut tick: u32 = 0;
     let mut last_snapshot = Instant::now();
+    let mut last_public_announce = Instant::now() - Duration::from_secs(PUBLIC_ANNOUNCE_INTERVAL_SECS);
+    let mut was_public_announced = false;
+    let mut last_announced_sig: (bool, usize, String, String, String, String) =
+        (false, 0, String::new(), String::new(), String::new(), String::new());
     let mut latest_world_sync: Option<(u32, u32, Vec<u8>)> = None;
     let mut latest_lobby_config: Option<Vec<u8>> = None;
     let mut latest_mode_sync: Option<(u8, Vec<u8>)> = None;
@@ -411,6 +511,7 @@ fn server_loop(
                         addr: from.clone(),
                         info,
                         state,
+                        last_seq: 0,
                         last_seen: now,
                     });
 
@@ -522,15 +623,19 @@ fn server_loop(
                     }
                 }
 
-                Packet::PlayerState { state, .. } => {
+                Packet::PlayerState { seq, state } => {
                     if let Some(Some(slot)) = slots.get_mut(state.id as usize) {
                         if slot.addr == from {
                             slot.last_seen = now;
-                            slot.state = NetPlayerState {
-                                id: slot.info.id,
-                                color_slot: slot.info.color_slot,
-                                ..state
-                            };
+                            // Reject stale out-of-order UDP state packets
+                            if slot.last_seq == 0 || seq.wrapping_sub(slot.last_seq) < 0x8000_0000 {
+                                slot.last_seq = seq;
+                                slot.state = NetPlayerState {
+                                    id: slot.info.id,
+                                    color_slot: slot.info.color_slot,
+                                    ..state
+                                };
+                            }
                         }
                     }
                 }
@@ -837,6 +942,34 @@ fn server_loop(
                     transport.broadcast(&slots, &Packet::ModeSync { mode, payload }, Some(0));
                 }
 
+                Packet::ModeAction {
+                    mode,
+                    player_id,
+                    payload,
+                } => {
+                    let valid = slots
+                        .get(player_id as usize)
+                        .and_then(|s| s.as_ref())
+                        .is_some_and(|s| s.addr == from);
+                    if !valid {
+                        continue;
+                    }
+                    if let Some(Some(slot)) = slots.get_mut(player_id as usize) {
+                        slot.last_seen = now;
+                    }
+                    // Forward client game-mode action to authoritative host (slot 0)
+                    if let Some(host_addr) = slots[0].as_ref().map(|s| s.addr.clone()) {
+                        transport.send_to(
+                            &host_addr,
+                            &Packet::ModeAction {
+                                mode,
+                                player_id,
+                                payload,
+                            },
+                        );
+                    }
+                }
+
                 Packet::Heartbeat { player_id } => {
                     if let Some(Some(slot)) = slots.get_mut(player_id as usize) {
                         if slot.addr == from {
@@ -884,7 +1017,7 @@ fn server_loop(
             }
         }
 
-        // Broadcast 30 Hz world state snapshot
+        // Broadcast 40 Hz world state snapshot
         if now.duration_since(last_snapshot) >= Duration::from_millis(SNAPSHOT_INTERVAL_MS) {
             last_snapshot = now;
             tick = tick.wrapping_add(1);
@@ -905,9 +1038,64 @@ fn server_loop(
             }
         }
 
-        if !received_any {
-            thread::sleep(Duration::from_millis(4));
+        // Publish or clear Public Lobby Browser listing (retained MQTT topic)
+        if let Some(rc) = transport.room_code_owned() {
+            let meta = public_meta.lock().map(|g| g.clone()).unwrap_or_default();
+            let player_count = slots.iter().flatten().count().max(1);
+            let sig = (
+                meta.public,
+                player_count,
+                meta.lobby_name.clone(),
+                meta.game.clone(),
+                meta.game_mode.clone(),
+                meta.level_name.clone(),
+            );
+            let due = now.duration_since(last_public_announce)
+                >= Duration::from_secs(PUBLIC_ANNOUNCE_INTERVAL_SECS);
+            if meta.public && (due || sig != last_announced_sig) {
+                last_public_announce = now;
+                last_announced_sig = sig;
+                was_public_announced = true;
+                let host_name = slots[0]
+                    .as_ref()
+                    .map(|s| s.info.username.clone())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| meta.host_name.clone());
+                let listing = PublicLobbyListing {
+                    room_code: rc,
+                    lobby_name: if meta.lobby_name.trim().is_empty() {
+                        format!("{host_name}'s Lobby")
+                    } else {
+                        meta.lobby_name.clone()
+                    },
+                    host_name,
+                    game: meta.game,
+                    game_mode: meta.game_mode,
+                    level_name: if meta.level_name.is_empty() {
+                        host_level.clone()
+                    } else {
+                        meta.level_name
+                    },
+                    players: player_count.min(MAX_PLAYERS) as u8,
+                    max_players: meta.max_players.clamp(2, MAX_PLAYERS as u8),
+                    version: env!("CARGO_PKG_VERSION").to_owned(),
+                    updated_unix_secs: unix_secs_now(),
+                };
+                transport.publish_public_listing(&listing);
+            } else if !meta.public && was_public_announced {
+                was_public_announced = false;
+                last_announced_sig = sig;
+                transport.clear_public_listing();
+            }
         }
+
+        if !received_any {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    if was_public_announced {
+        transport.clear_public_listing();
     }
 }
 
@@ -991,6 +1179,10 @@ pub enum ClientCmd {
         mode: u8,
         payload: Vec<u8>,
     },
+    SendModeAction {
+        mode: u8,
+        payload: Vec<u8>,
+    },
     Disconnect,
 }
 
@@ -1038,6 +1230,11 @@ pub enum ClientEvent {
     },
     ModeSync {
         mode: u8,
+        payload: Vec<u8>,
+    },
+    ModeAction {
+        mode: u8,
+        player_id: u8,
         payload: Vec<u8>,
     },
     Disconnected(String),
@@ -1167,6 +1364,10 @@ impl NetClient {
         let _ = self.tx.send(ClientCmd::SendModeSync { mode, payload });
     }
 
+    pub fn send_mode_action(&self, mode: u8, payload: Vec<u8>) {
+        let _ = self.tx.send(ClientCmd::SendModeAction { mode, payload });
+    }
+
     pub fn poll_events(&self) -> Vec<ClientEvent> {
         let mut out = Vec::new();
         while let Ok(ev) = self.rx.try_recv() {
@@ -1206,6 +1407,7 @@ fn client_loop(
     let mut seq: u32 = 0;
     let mut chat_seq: u32 = 0;
     let mut voice_seq: u16 = 0;
+    let mut last_snapshot_tick: u32 = 0;
     let mut last_join_retry = Instant::now();
     let mut join_attempts = 1u32;
     let mut last_rx = Instant::now();
@@ -1348,6 +1550,17 @@ fn client_loop(
                         let _ = transport.send(&bytes);
                     }
                 }
+                ClientCmd::SendModeAction { mode, payload } => {
+                    if let Some(id) = player_id {
+                        let bytes = Packet::ModeAction {
+                            mode,
+                            player_id: id,
+                            payload,
+                        }
+                        .encode();
+                        let _ = transport.send(&bytes);
+                    }
+                }
             }
         }
 
@@ -1402,8 +1615,13 @@ fn client_loop(
                         players,
                     });
                 }
-                Packet::WorldSnapshot { players, .. } => {
-                    let _ = ev_tx.send(ClientEvent::Snapshot(players));
+                Packet::WorldSnapshot { tick, players } => {
+                    if last_snapshot_tick == 0
+                        || tick.wrapping_sub(last_snapshot_tick) < 0x8000_0000
+                    {
+                        last_snapshot_tick = tick;
+                        let _ = ev_tx.send(ClientEvent::Snapshot(players));
+                    }
                 }
                 Packet::Chat(c) => {
                     let _ = ev_tx.send(ClientEvent::Chat(c));
@@ -1472,6 +1690,17 @@ fn client_loop(
                 Packet::ModeSync { mode, payload } => {
                     let _ = ev_tx.send(ClientEvent::ModeSync { mode, payload });
                 }
+                Packet::ModeAction {
+                    mode,
+                    player_id,
+                    payload,
+                } => {
+                    let _ = ev_tx.send(ClientEvent::ModeAction {
+                        mode,
+                        player_id,
+                        payload,
+                    });
+                }
                 _ => {}
             }
         }
@@ -1510,7 +1739,7 @@ fn client_loop(
         }
 
         if !received_any {
-            thread::sleep(Duration::from_millis(4));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -1551,6 +1780,30 @@ pub fn spawn_public_ip_lookup() -> mpsc::Receiver<String> {
     rx
 }
 
+/// Timestamped snapshot sample used for jitter-free cubic Hermite remote player interpolation.
+#[derive(Clone, Debug)]
+struct RemoteSnapshotSample {
+    time: Instant,
+    pos: [f32; 3],
+    vel: [f32; 3],
+    yaw: f32,
+    flags: u8,
+    anim_speed: f32,
+    anim_clip_hash: u32,
+    anim_time: f32,
+}
+
+fn shortest_angle_diff(target: f32, current: f32) -> f32 {
+    let mut d = target - current;
+    while d > std::f32::consts::PI {
+        d -= std::f32::consts::TAU;
+    }
+    while d < -std::f32::consts::PI {
+        d += std::f32::consts::TAU;
+    }
+    d
+}
+
 /// Smooth interpolated state for a remote player rendered locally.
 #[derive(Clone, Debug)]
 pub struct RemotePlayer {
@@ -1569,6 +1822,9 @@ pub struct RemotePlayer {
     pub last_voice_at: Option<Instant>,
     pub muted: bool,
     pub has_state: bool,
+    samples: VecDeque<RemoteSnapshotSample>,
+    last_arrival: Option<Instant>,
+    interp_delay_secs: f32,
 }
 
 impl RemotePlayer {
@@ -1590,10 +1846,48 @@ impl RemotePlayer {
             last_voice_at: None,
             muted: false,
             has_state: false,
+            samples: VecDeque::with_capacity(16),
+            last_arrival: None,
+            interp_delay_secs: 0.075,
         }
     }
 
     pub fn apply_snapshot(&mut self, s: &NetPlayerState) {
+        let now = Instant::now();
+        // Adapt interpolation delay smoothly to actual arrival jitter so LAN feels snappy (~45ms)
+        // while internet relay traffic never stalls or stutters (~80-125ms).
+        if let Some(prev_at) = self.last_arrival {
+            let interval = now.duration_since(prev_at).as_secs_f32().clamp(0.015, 0.25);
+            let desired_delay = (interval * 2.1).clamp(0.048, 0.135);
+            self.interp_delay_secs += (desired_delay - self.interp_delay_secs) * 0.15;
+        }
+        self.last_arrival = Some(now);
+
+        // Detect teleport (>12m jump) and reset the interpolation buffer cleanly
+        if self.has_state {
+            let dx = s.pos[0] - self.target_pos[0];
+            let dy = s.pos[1] - self.target_pos[1];
+            let dz = s.pos[2] - self.target_pos[2];
+            if dx * dx + dy * dy + dz * dz > 144.0 {
+                self.samples.clear();
+                self.render_pos = s.pos;
+                self.render_yaw = s.yaw;
+                self.render_anim_time = s.anim_time;
+            }
+        }
+
+        // If two packets arrived in the same burst (TCP/MQTT batching), space their sample timestamps
+        // slightly apart so cubic interpolation doesn't divide by zero or snap!
+        let sample_time = if let Some(last) = self.samples.back() {
+            if now <= last.time + Duration::from_millis(6) {
+                last.time + Duration::from_millis(SNAPSHOT_INTERVAL_MS)
+            } else {
+                now
+            }
+        } else {
+            now
+        };
+
         self.info.color_slot = s.color_slot;
         self.target_pos = s.pos;
         self.vel = s.vel;
@@ -1606,20 +1900,26 @@ impl RemotePlayer {
         }
         self.target_anim_time = s.anim_time;
         self.level_hash = s.level_hash;
+
+        self.samples.push_back(RemoteSnapshotSample {
+            time: sample_time,
+            pos: s.pos,
+            vel: s.vel,
+            yaw: s.yaw,
+            flags: s.flags,
+            anim_speed: s.anim_speed,
+            anim_clip_hash: s.anim_clip_hash,
+            anim_time: s.anim_time,
+        });
+        while self.samples.len() > 16 {
+            self.samples.pop_front();
+        }
+
         if !self.has_state {
             self.render_pos = s.pos;
             self.render_yaw = s.yaw;
             self.render_anim_time = s.anim_time;
             self.has_state = true;
-        } else {
-            // Snap if teleported > 12m (e.g. respawn or checkpoint warp)
-            let dx = s.pos[0] - self.render_pos[0];
-            let dy = s.pos[1] - self.render_pos[1];
-            let dz = s.pos[2] - self.render_pos[2];
-            if dx * dx + dy * dy + dz * dz > 144.0 {
-                self.render_pos = s.pos;
-                self.render_yaw = s.yaw;
-            }
         }
     }
 
@@ -1627,26 +1927,78 @@ impl RemotePlayer {
         if !self.has_state {
             return;
         }
-        let alpha = (1.0 - (-dt * 16.0).exp()).clamp(0.0, 1.0);
-        for i in 0..3 {
-            let predicted = self.target_pos[i] + self.vel[i] * 0.015;
-            self.render_pos[i] += (predicted - self.render_pos[i]) * alpha;
+        let now = Instant::now();
+        let delay = Duration::from_secs_f32(self.interp_delay_secs.clamp(0.045, 0.145));
+        let render_time = now.checked_sub(delay).unwrap_or(now);
+
+        // Trim old snapshots while keeping at least one sample <= render_time
+        while self.samples.len() > 2 && self.samples[1].time <= render_time {
+            self.samples.pop_front();
         }
-        let mut dyaw = self.target_yaw - self.render_yaw;
-        while dyaw > std::f32::consts::PI {
-            dyaw -= std::f32::consts::TAU;
-        }
-        while dyaw < -std::f32::consts::PI {
-            dyaw += std::f32::consts::TAU;
-        }
-        self.render_yaw += dyaw * alpha;
-        // Advance remote animation clock smoothly and gently correct drift
-        self.render_anim_time += dt;
-        let dt_err = self.target_anim_time - self.render_anim_time;
-        if dt_err.abs() > 0.35 {
-            self.render_anim_time = self.target_anim_time;
+
+        let (desired_pos, desired_yaw, desired_speed) = if self.samples.len() >= 2
+            && self.samples[0].time <= render_time
+            && render_time <= self.samples[1].time
+        {
+            // Exact cubic Hermite interpolation between bracketing snapshots (C1 continuous!)
+            let a = &self.samples[0];
+            let b = &self.samples[1];
+            let span = b.time.duration_since(a.time).as_secs_f32().max(1e-4);
+            let u = (render_time.duration_since(a.time).as_secs_f32() / span).clamp(0.0, 1.0);
+            let u2 = u * u;
+            let u3 = u2 * u;
+            let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+            let h10 = u3 - 2.0 * u2 + u;
+            let h01 = -2.0 * u3 + 3.0 * u2;
+            let h11 = u3 - u2;
+            let pos = std::array::from_fn(|k| {
+                h00 * a.pos[k] + h10 * (a.vel[k] * span) + h01 * b.pos[k] + h11 * (b.vel[k] * span)
+            });
+            let yaw = a.yaw + shortest_angle_diff(b.yaw, a.yaw) * u;
+            let spd = a.anim_speed + (b.anim_speed - a.anim_speed) * u;
+            (pos, yaw, spd)
+        } else if let Some(latest) = self.samples.back() {
+            // Bounded damped dead-reckoning if a packet is momentarily delayed (max 140ms)
+            let extra = if render_time > latest.time {
+                render_time.duration_since(latest.time).as_secs_f32().min(0.14)
+            } else {
+                0.0
+            };
+            // Smooth exponential damping on extrapolated velocity so players never overshoot walls
+            let damp_t = if extra > 0.0 {
+                (1.0 - (-extra * 6.0).exp()) / 6.0
+            } else {
+                0.0
+            };
+            let pos = std::array::from_fn(|k| latest.pos[k] + latest.vel[k] * damp_t);
+            (pos, latest.yaw, latest.anim_speed)
         } else {
-            self.render_anim_time += dt_err * (dt * 6.0).clamp(0.0, 1.0);
+            (self.target_pos, self.target_yaw, self.anim_speed)
+        };
+
+        // Light exponential polish filter eliminates any remaining sub-frame jitter at 60/144Hz
+        let smooth = (1.0 - (-dt * 24.0).exp()).clamp(0.0, 1.0);
+        for i in 0..3 {
+            self.render_pos[i] += (desired_pos[i] - self.render_pos[i]) * smooth;
+        }
+        self.render_yaw += shortest_angle_diff(desired_yaw, self.render_yaw) * smooth;
+        self.anim_speed += (desired_speed - self.anim_speed) * (dt * 14.0).clamp(0.0, 1.0);
+
+        // Advance remote animation clock continuously at a rate aligned to actual ground movement speed
+        let grounded = (self.flags & super::protocol::FLAG_GROUNDED) != 0;
+        let spinning = (self.flags & super::protocol::FLAG_SPINNING) != 0;
+        let anim_rate = if spinning || !grounded {
+            1.0
+        } else if self.anim_speed > 3.2 {
+            (self.anim_speed / 5.4).clamp(0.65, 1.85)
+        } else if self.anim_speed > 0.25 {
+            (self.anim_speed / 2.4).clamp(0.45, 1.85)
+        } else {
+            1.0
+        };
+        self.render_anim_time += dt * anim_rate;
+        if !self.render_anim_time.is_finite() || self.render_anim_time > 10_000.0 {
+            self.render_anim_time = 0.0;
         }
     }
 
@@ -1659,6 +2011,189 @@ impl RemotePlayer {
 }
 
 pub type RemoteMap = HashMap<u8, RemotePlayer>;
+
+// ------------------------------------------------------------------ Public Lobby Browser
+
+/// Non-blocking live Public Lobby Browser backed by MQTT retained directory topics.
+/// Zero central server required — works seamlessly across NATs & firewalls.
+pub struct LobbyBrowser {
+    running: Arc<AtomicBool>,
+    refresh_req: Arc<AtomicBool>,
+    state: Arc<Mutex<(Vec<PublicLobbyListing>, String)>>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl Default for LobbyBrowser {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LobbyBrowser {
+    pub fn new() -> Self {
+        Self {
+            running: Arc::new(AtomicBool::new(false)),
+            refresh_req: Arc::new(AtomicBool::new(false)),
+            state: Arc::new(Mutex::new((Vec::new(), "Click Refresh to scan public lobbies".into()))),
+            handle: None,
+        }
+    }
+
+    /// Start background discovery if not already running.
+    pub fn ensure_started(&mut self) {
+        if self.running.load(Ordering::Acquire) {
+            return;
+        }
+        self.running.store(true, Ordering::Release);
+        let running = self.running.clone();
+        let refresh = self.refresh_req.clone();
+        let state = self.state.clone();
+        if let Ok(mut guard) = state.lock() {
+            guard.1 = "Connecting to public lobby browser...".into();
+        }
+        self.handle = thread::Builder::new()
+            .name("blotworx-lobby-browser".into())
+            .spawn(move || lobby_browser_loop(running, refresh, state))
+            .ok();
+    }
+
+    /// Request an immediate reconnect/re-subscribe to fetch fresh retained public lobbies.
+    pub fn refresh(&mut self) {
+        if !self.running.load(Ordering::Acquire) {
+            self.ensure_started();
+        } else {
+            self.refresh_req.store(true, Ordering::Release);
+            if let Ok(mut guard) = self.state.lock() {
+                guard.1 = "Refreshing public lobbies...".into();
+            }
+        }
+    }
+
+    pub fn snapshot(&self) -> (Vec<PublicLobbyListing>, String) {
+        self.state
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| (Vec::new(), String::new()))
+    }
+}
+
+impl Drop for LobbyBrowser {
+    fn drop(&mut self) {
+        self.running.store(false, Ordering::Release);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+fn lobby_browser_loop(
+    running: Arc<AtomicBool>,
+    refresh_req: Arc<AtomicBool>,
+    state: Arc<Mutex<(Vec<PublicLobbyListing>, String)>>,
+) {
+    let prefix = "blotworx/mp/v1/public_lobbies/";
+    let mut map: HashMap<String, PublicLobbyListing> = HashMap::new();
+    let mut conn_opt: Option<RelayConn> = None;
+    let mut last_retry = Instant::now() - Duration::from_secs(10);
+
+    while running.load(Ordering::Acquire) {
+        if refresh_req.swap(false, Ordering::AcqRel) {
+            conn_opt = None;
+            map.clear();
+            last_retry = Instant::now() - Duration::from_secs(10);
+        }
+
+        if conn_opt.is_none() {
+            if last_retry.elapsed() >= Duration::from_secs(3) {
+                last_retry = Instant::now();
+                let cid = unique_tag("bwb-");
+                match RelayConn::connect(None, &cid) {
+                    Ok(mut c) => {
+                        if c.subscribe(&relay::topic_public_lobbies_wildcard()).is_ok() {
+                            let broker = c.broker_addr.clone();
+                            if let Ok(mut g) = state.lock() {
+                                g.1 = format!("Connected to {broker}");
+                            }
+                            conn_opt = Some(c);
+                        }
+                    }
+                    Err(e) => {
+                        if let Ok(mut g) = state.lock() {
+                            g.1 = format!("Offline / relay unavailable ({e})");
+                        }
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(80));
+            continue;
+        }
+
+        let mut dirty = false;
+        let mut disconnect = false;
+        if let Some(conn) = conn_opt.as_mut() {
+            let _ = conn.maybe_ping();
+            match conn.poll_messages() {
+                Ok(msgs) => {
+                    for (topic, payload) in msgs {
+                        if let Some(code) = topic.strip_prefix(prefix) {
+                            if code.is_empty() || code.contains('/') {
+                                continue;
+                            }
+                            if payload.is_empty() {
+                                if map.remove(code).is_some() {
+                                    dirty = true;
+                                }
+                            } else if let Ok(listing) =
+                                serde_json::from_slice::<PublicLobbyListing>(&payload)
+                            {
+                                map.insert(code.to_owned(), listing);
+                                dirty = true;
+                            }
+                        }
+                    }
+                }
+                Err(_) => {
+                    disconnect = true;
+                }
+            }
+        }
+        if disconnect {
+            conn_opt = None;
+            if let Ok(mut g) = state.lock() {
+                g.1 = "Reconnecting to lobby browser...".into();
+            }
+        }
+
+        // Prune expired lobbies (> PUBLIC_LOBBY_TTL_SECS old)
+        let now_u = unix_secs_now();
+        let before = map.len();
+        map.retain(|_, v| now_u.saturating_sub(v.updated_unix_secs) <= PUBLIC_LOBBY_TTL_SECS);
+        if map.len() != before {
+            dirty = true;
+        }
+
+        if dirty {
+            let mut list: Vec<PublicLobbyListing> = map.values().cloned().collect();
+            list.sort_by(|a, b| {
+                b.players
+                    .cmp(&a.players)
+                    .then_with(|| b.updated_unix_secs.cmp(&a.updated_unix_secs))
+                    .then_with(|| a.room_code.cmp(&b.room_code))
+            });
+            let count = list.len();
+            if let Ok(mut g) = state.lock() {
+                g.0 = list;
+                g.1 = if count == 0 {
+                    "No public lobbies open right now — host one!".into()
+                } else {
+                    format!("{count} public {} live", if count == 1 { "lobby" } else { "lobbies" })
+                };
+            }
+        }
+
+        thread::sleep(Duration::from_millis(60));
+    }
+}
 
 #[cfg(test)]
 mod tests {

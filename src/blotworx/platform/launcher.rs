@@ -420,6 +420,7 @@ pub(super) fn run(#[cfg(target_os = "android")] android_app: Option<android_acti
             online_char_catalog: Vec::new(),
             online_char_scanned: false,
             online_status_notice: None,
+            online_lobby_browser: super::multiplayer::net::LobbyBrowser::new(),
             graphics_profile: super::options_menu::Preferences::load().profile,
         }))
     })).map_err(|error| anyhow::anyhow!(error.to_string()))
@@ -463,6 +464,7 @@ struct Launcher {
     online_char_catalog: Vec<super::multiplayer::custom_characters::CustomCharacterEntry>,
     online_char_scanned: bool,
     online_status_notice: Option<String>,
+    online_lobby_browser: super::multiplayer::net::LobbyBrowser,
     graphics_profile: super::options_menu::Profile,
 }
 
@@ -1058,6 +1060,17 @@ impl Launcher {
                                             self.online_room_code = super::multiplayer::relay::generate_room_code();
                                         }
                                     });
+                                    right.horizontal_wrapped(|ui| {
+                                        ui.checkbox(&mut self.online_settings.public_lobby, "Public Lobby (List in Browser)");
+                                    });
+                                    if self.online_settings.public_lobby {
+                                        right.add(
+                                            egui::TextEdit::singleline(&mut self.online_settings.lobby_name)
+                                                .hint_text(format!("Lobby Name ({}'s Lobby)", self.online_username))
+                                                .desired_width(260.0)
+                                                .char_limit(32),
+                                        );
+                                    }
                                     let selected_level = match self.online_game {
                                         Game::EpicMickey => Some(self.online_map_em1.clone()),
                                         Game::PowerOfTwo => Some(self.online_map_em2.clone()),
@@ -1130,6 +1143,86 @@ impl Launcher {
                                         right.label(RichText::new(note).color(Color32::from_rgb(120, 235, 160)));
                                     }
                                 });
+
+                                // ── 3. BUILT-IN LIVE PUBLIC LOBBY BROWSER ──
+                                ui.add_space(10.0);
+                                self.online_lobby_browser.ensure_started();
+                                let (public_lobbies, browser_status) = self.online_lobby_browser.snapshot();
+                                let mut browser_join: Option<(String, Game)> = None;
+                                egui::Frame::new()
+                                    .fill(Color32::from_rgba_unmultiplied(16, 22, 34, 225))
+                                    .stroke(Stroke::new(1.2, Color32::from_rgb(65, 118, 185)))
+                                    .corner_radius(8.0)
+                                    .inner_margin(egui::Margin::symmetric(12, 8))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(format!("PUBLIC LOBBY BROWSER ({})", public_lobbies.len()))
+                                                    .color(GOLD)
+                                                    .strong()
+                                                    .size(12.5),
+                                            );
+                                            ui.label(RichText::new(&browser_status).color(MUTED).size(11.5));
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                if ui.small_button("Refresh").clicked() {
+                                                    self.online_lobby_browser.refresh();
+                                                }
+                                            });
+                                        });
+                                        ui.add_space(4.0);
+                                        if public_lobbies.is_empty() {
+                                            ui.label(
+                                                RichText::new("No public lobbies are active right now — host one above (Public Lobby is ON by default!).")
+                                                    .color(MUTED)
+                                                    .size(12.0),
+                                            );
+                                        } else {
+                                            egui::ScrollArea::vertical().id_salt("launcher_lobby_browser").max_height(145.0).show(ui, |ui| {
+                                                for l in &public_lobbies {
+                                                    let is_em2 = l.game.contains('2');
+                                                    let target_game = if is_em2 { Game::PowerOfTwo } else { Game::EpicMickey };
+                                                    ui.horizontal(|ui| {
+                                                        ui.label(RichText::new(&l.lobby_name).color(PAPER).strong());
+                                                        ui.label(RichText::new(format!("[{}]", l.room_code)).color(GOLD).size(11.5));
+                                                        ui.label(
+                                                            RichText::new(if is_em2 { "EM2" } else { "EM1" })
+                                                                .color(Color32::from_rgb(130, 215, 255))
+                                                                .strong()
+                                                                .size(11.5),
+                                                        );
+                                                        ui.label(RichText::new(&l.game_mode).color(Color32::from_rgb(120, 235, 165)).size(11.5));
+                                                        ui.label(
+                                                            RichText::new(format!("· {} · {}/{}", l.level_name, l.players, l.max_players))
+                                                                .color(MUTED)
+                                                                .size(11.5),
+                                                        );
+                                                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                            if ui.button("Join").clicked() {
+                                                                browser_join = Some((l.room_code.clone(), target_game));
+                                                            }
+                                                        });
+                                                    });
+                                                }
+                                            });
+                                        }
+                                    });
+                                if let Some((code, target_game)) = browser_join {
+                                    self.online_game = target_game;
+                                    self.online_join_input = code.clone();
+                                    if let Some(root) = self.mounts.root(target_game) {
+                                        let lvl = match target_game {
+                                            Game::EpicMickey => Some(self.online_map_em1.clone()),
+                                            Game::PowerOfTwo => Some(self.online_map_em2.clone()),
+                                        };
+                                        let rctx = ui.ctx().clone();
+                                        self.start_configured(
+                                            &rctx, target_game, root, lvl,
+                                            Some(code), None, self.online_split_screen, self.online_campaign_slot as usize,
+                                        );
+                                    } else {
+                                        self.page(Page::Mount(target_game));
+                                    }
+                                }
                             });
                             ui.add_space(4.0);
                             if row(ui, width, "Back", hit(0)) { self.go_back(); }

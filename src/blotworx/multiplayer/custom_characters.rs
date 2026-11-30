@@ -1217,21 +1217,34 @@ struct LoadedHavokRig {
     jump: Option<HavokClip>,
     spin: Option<HavokClip>,
     emote: Option<HavokClip>,
+    /// Natural locomotion cycle speeds (m/s) derived from retail height & clip duration
+    /// so footsteps line up accurately with actual ground velocity.
+    natural_walk_speed: f32,
+    natural_run_speed: f32,
     bindings: Vec<SkinnedBinding>,
 }
 
 impl LoadedHavokRig {
-    fn choose_slot(speed: f32, grounded: bool, spinning: bool) -> AnimSlot {
+    fn choose_slot(prev_slot: Option<AnimSlot>, speed: f32, grounded: bool, spinning: bool) -> AnimSlot {
         if spinning {
             AnimSlot::Spin
         } else if !grounded {
             AnimSlot::Jump
-        } else if speed > 3.6 {
-            AnimSlot::Run
-        } else if speed > 0.22 {
-            AnimSlot::Walk
         } else {
-            AnimSlot::Idle
+            // Hysteresis prevents flickering between Idle/Walk/Run right at threshold boundaries
+            let run_thresh = if prev_slot == Some(AnimSlot::Run) { 3.1 } else { 3.7 };
+            let walk_thresh = if matches!(prev_slot, Some(AnimSlot::Walk | AnimSlot::Run)) {
+                0.16
+            } else {
+                0.28
+            };
+            if speed > run_thresh {
+                AnimSlot::Run
+            } else if speed > walk_thresh {
+                AnimSlot::Walk
+            } else {
+                AnimSlot::Idle
+            }
         }
     }
 
@@ -1298,7 +1311,8 @@ impl LoadedHavokRig {
         if self.bindings.is_empty() {
             return None;
         }
-        let slot = Self::choose_slot(speed, grounded, spinning);
+        let prev_slot = tracker.as_ref().map(|t| t.slot);
+        let slot = Self::choose_slot(prev_slot, speed, grounded, spinning);
         // 1. Exact Mickey skeleton match (e.g. EM1 Mickey costumes): drive 100% natively from Mickey's live Havok graph!
         let (bones, used_full_rig, slot_elapsed) = if let Some(live) = live_player_pose {
             if live.len() == self.skeleton.bones.len() {
@@ -1359,9 +1373,20 @@ impl LoadedHavokRig {
         mickey_ref: Option<&[HkxBone]>,
         tracker: Option<&mut ActorAnimTracker>,
     ) -> (Vec<HkxBone>, bool, f32) {
+        // Scale walk/run cycle playback speed proportionally to actual horizontal speed
+        // relative to this character's natural stride speed (derived from height & clip duration),
+        // so footsteps match movement velocity instead of ice-skating or running in place!
         let rate = match slot {
-            AnimSlot::Walk => (speed / 2.2).clamp(0.75, 1.55),
-            AnimSlot::Run => (speed / 4.2).clamp(0.85, 1.65),
+            AnimSlot::Walk => (speed / self.natural_walk_speed.max(0.8)).clamp(0.35, 2.65),
+            AnimSlot::Run => {
+                // If this character falls back to a walk clip while running, speed it up proportionally!
+                let nat = if self.run.is_some() {
+                    self.natural_run_speed
+                } else {
+                    self.natural_walk_speed
+                };
+                (speed / nat.max(1.0)).clamp(0.55, 2.85)
+            }
             _ => 1.0,
         };
         let has_native = self.has_native_clip_for_slot(slot);
@@ -2308,6 +2333,20 @@ fn load_character_from_pak(
                 || spin.is_some()
                 || emote.is_some();
             let right_hand_bone = find_right_hand_bone(&skeleton);
+            let stem_low_h = entry
+                .nif_path
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let char_h = retail_target_height(entry.category, &entry.family, &stem_low_h);
+            // Typical cartoon biped stride length ≈ 1.45 * height per full 2-step walk cycle,
+            // and ≈ 2.45 * height per full 2-step run cycle. Dividing by clip duration yields
+            // the natural speed (m/s) that lines footsteps up cleanly with actual player speed!
+            let walk_dur = walk.as_ref().map_or(0.85, |c| c.info.duration.clamp(0.35, 2.2));
+            let run_dur = run.as_ref().map_or(0.55, |c| c.info.duration.clamp(0.25, 1.6));
+            let natural_walk_speed = ((char_h * 1.45) / walk_dur).clamp(1.25, 3.6);
+            let natural_run_speed = ((char_h * 2.45) / run_dur).clamp(3.2, 6.8);
             havok = Some(LoadedHavokRig {
                 skeleton,
                 right_hand_bone,
@@ -2317,6 +2356,8 @@ fn load_character_from_pak(
                 jump,
                 spin,
                 emote,
+                natural_walk_speed,
+                natural_run_speed,
                 bindings,
             });
             break;

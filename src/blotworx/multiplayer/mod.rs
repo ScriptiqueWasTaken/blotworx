@@ -22,8 +22,8 @@ use discord::{
     DiscordBridge, DiscordEvent, DiscordPresence, JoinRequest, DEFAULT_DISCORD_APP_ID,
 };
 use net::{
-    detect_lan_ip, spawn_public_ip_lookup, ClientEvent, HostServer, NetClient, RemoteMap,
-    RemotePlayer,
+    detect_lan_ip, spawn_public_ip_lookup, ClientEvent, HostServer, LobbyBrowser, NetClient,
+    PublicLobbyMeta, RemoteMap, RemotePlayer,
 };
 use pants::{append_remote_player_draws, PantsTextureCache};
 use protocol::{
@@ -46,6 +46,15 @@ struct ChatEntry {
     is_system: bool,
     received_at: Instant,
 }
+
+#[derive(Clone, Debug)]
+struct ChatBubble {
+    text: String,
+    color_slot: u8,
+    created_at: Instant,
+}
+
+const CHAT_BUBBLE_SECS: f32 = 7.5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConnectionState {
@@ -128,9 +137,13 @@ pub struct Multiplayer {
 
     chat_open: bool,
     chat_focus_requested: bool,
+    chat_opened_this_frame: bool,
     chat_draft: String,
     chat_log: VecDeque<ChatEntry>,
     seen_chat_ids: HashSet<u32>,
+    chat_bubbles: HashMap<u8, ChatBubble>,
+    local_chat_bubble: Option<ChatBubble>,
+    pub lobby_browser: LobbyBrowser,
 }
 
 impl Multiplayer {
@@ -219,9 +232,13 @@ impl Multiplayer {
             pending_auto_join: auto_join,
             chat_open: false,
             chat_focus_requested: false,
+            chat_opened_this_frame: false,
             chat_draft: String::new(),
             chat_log: VecDeque::with_capacity(64),
             seen_chat_ids: HashSet::new(),
+            chat_bubbles: HashMap::new(),
+            local_chat_bubble: None,
+            lobby_browser: LobbyBrowser::new(),
         };
         if let Some(addr) = mp.pending_auto_join.take() {
             if let Some(target) = parse_join_target(&addr) {
@@ -298,6 +315,83 @@ impl Multiplayer {
         if self.is_host() {
             if let Some(client) = &self.client {
                 client.send_lobby_config(self.settings.encode());
+            }
+            self.sync_public_lobby_meta();
+        }
+    }
+
+    pub fn current_public_lobby_meta(&self) -> PublicLobbyMeta {
+        PublicLobbyMeta {
+            public: self.settings.public_lobby,
+            lobby_name: if self.settings.lobby_name.trim().is_empty() {
+                format!("{}'s Lobby", self.username)
+            } else {
+                self.settings.lobby_name.clone()
+            },
+            host_name: self.username.clone(),
+            game: self.game.label().to_owned(),
+            game_mode: self.settings.game_mode.label().to_owned(),
+            level_name: Self::pretty_level_name(&self.current_level),
+            max_players: self.settings.max_players,
+        }
+    }
+
+    pub fn sync_public_lobby_meta(&self) {
+        if let Some(srv) = &self.server {
+            srv.update_public_meta(self.current_public_lobby_meta());
+        }
+    }
+
+    /// All active player IDs (local + remotes) for authoritative Prop Hunt role assignment.
+    pub fn all_player_ids(&self) -> Vec<u8> {
+        let mut ids: Vec<u8> = self.remotes.keys().copied().collect();
+        let lid = self.local_id.unwrap_or(0);
+        if !ids.contains(&lid) {
+            ids.push(lid);
+        }
+        ids.sort_unstable();
+        ids
+    }
+
+    /// Start an authoritative Prop Hunt round across all connected players (or solo/split-screen).
+    pub fn start_prop_hunt_round(&mut self, split_active: bool) {
+        let ids = self.all_player_ids();
+        let lid = self.local_id.unwrap_or(0);
+        self.prop_hunt
+            .start_round_online(&self.settings.prop_hunt, &ids, lid, split_active);
+    }
+
+    /// Dispatch a local Prop Hunt action (Morph, Lock, Taunt, HunterAttack, SwapTeam):
+    /// applies immediately on Host (broadcasting to all) or forwards reliably to Host from Clients!
+    pub fn dispatch_prop_hunt_action(
+        &mut self,
+        action: game_modes::PropHuntClientAction,
+        local_pos: [f32; 3],
+    ) {
+        let lid = self.local_id.unwrap_or(0);
+        if self.is_client_only() {
+            if let Some(client) = &self.client {
+                if let Ok(bytes) = serde_json::to_vec(&action) {
+                    client.send_mode_action(game_modes::GameMode::PropHunt as u8, bytes);
+                }
+            }
+        } else {
+            let mut positions: HashMap<u8, [f32; 3]> = self
+                .remotes
+                .iter()
+                .map(|(&id, rp)| (id, rp.render_pos))
+                .collect();
+            positions.insert(lid, local_pos);
+            self.prop_hunt.sync_local_entry(lid);
+            self.prop_hunt
+                .apply_client_action(lid, action, &positions, &self.settings.prop_hunt);
+            if let Some(me) = self.prop_hunt.players.get(&lid) {
+                self.prop_hunt.local_team = me.team;
+                self.prop_hunt.local_hp = me.hp;
+                self.prop_hunt.local_alive = me.alive;
+                self.prop_hunt.local_prop_id = me.prop_id;
+                self.prop_hunt.local_prop_locked = me.prop_locked;
+                self.prop_hunt.local_locked_yaw = me.locked_yaw;
             }
         }
     }
@@ -569,7 +663,8 @@ impl Multiplayer {
         self.username = uname.clone();
         let desired_color = self.local_color_slot();
         let raw_code = self.room_code_input.clone();
-        match HostServer::start_online(raw_code, self.current_level.clone()) {
+        let meta = self.current_public_lobby_meta();
+        match HostServer::start_online_with_meta(raw_code, self.current_level.clone(), meta) {
             Ok(srv) => {
                 let room_code = srv
                     .room_code
@@ -810,17 +905,24 @@ impl Multiplayer {
             if let Some(client) = &self.client {
                 client.send_level(self.current_level.clone());
             }
+            self.sync_public_lobby_meta();
             self.sync_discord_presence();
         }
 
         // Hotkeys (only when not typing in another widget)
+        self.chat_opened_this_frame = false;
         let wants_kb = ctx.egui_wants_keyboard_input();
         if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
             self.panel_open = !self.panel_open;
+            if self.panel_open {
+                self.lobby_browser.ensure_started();
+            }
         }
-        if !self.chat_open && !wants_kb && ctx.input(|i| i.key_pressed(egui::Key::T)) {
+        if !self.chat_open && !self.panel_open && !wants_kb && ctx.input(|i| i.key_pressed(egui::Key::T)) {
             self.chat_open = true;
             self.chat_focus_requested = true;
+            self.chat_opened_this_frame = true;
+            self.chat_draft.clear();
         }
 
         // Proximity voice Push-to-Talk (`V` key) + listener pose
@@ -932,7 +1034,16 @@ impl Multiplayer {
                     self.apply_roster(players);
                     if self.is_host() && self.remotes.len() > prev_count {
                         self.force_world_sync_now = true;
+                        self.broadcast_lobby_settings();
+                        self.prop_hunt.sync_dirty = true;
+                        self.sandbox.sync_dirty = true;
+                        if !self.local_custom_character.is_empty() {
+                            if let Some(client) = &self.client {
+                                client.send_character(self.local_custom_character.clone());
+                            }
+                        }
                     }
+                    self.sync_public_lobby_meta();
                     // Host is the rule: whenever host advances to a new level, automatically pull all clients along
                     if self.is_client_only()
                         && !host_level.is_empty()
@@ -960,11 +1071,24 @@ impl Multiplayer {
                 }
                 ClientEvent::Chat(c) => {
                     if self.seen_chat_ids.insert(c.msg_id) {
+                        let is_sys = c.sender_id == 255;
+                        if !is_sys && !c.text.trim().is_empty() {
+                            let bubble = ChatBubble {
+                                text: c.text.clone(),
+                                color_slot: c.color_slot,
+                                created_at: Instant::now(),
+                            };
+                            if Some(c.sender_id) == self.local_id {
+                                self.local_chat_bubble = Some(bubble);
+                            } else {
+                                self.chat_bubbles.insert(c.sender_id, bubble);
+                            }
+                        }
                         self.chat_log.push_back(ChatEntry {
                             sender: c.sender,
                             text: c.text,
                             color_slot: c.color_slot,
-                            is_system: c.sender_id == 255,
+                            is_system: is_sys,
                             received_at: Instant::now(),
                         });
                         while self.chat_log.len() > 60 {
@@ -1040,19 +1164,77 @@ impl Multiplayer {
                     if self.is_client_only() {
                         match game_modes::GameMode::from_u8(mode) {
                             game_modes::GameMode::Sandbox => {
-                                if let Ok(objs) =
+                                if let Ok(sync) =
+                                    serde_json::from_slice::<game_modes::SandboxSyncState>(&payload)
+                                {
+                                    self.sandbox.apply_sync_state(sync);
+                                } else if let Ok(objs) =
                                     serde_json::from_slice::<Vec<game_modes::SandboxObject>>(&payload)
                                 {
                                     self.sandbox.objects = objs;
                                 }
                             }
                             game_modes::GameMode::PropHunt => {
-                                if let Ok((phase, timer, round)) =
+                                let lid = self.local_id.unwrap_or(0);
+                                if let Ok(sync) =
+                                    serde_json::from_slice::<game_modes::PropHuntSyncState>(&payload)
+                                {
+                                    self.prop_hunt.apply_sync_state(lid, sync);
+                                } else if let Ok((phase, timer, round)) =
                                     serde_json::from_slice::<(game_modes::PropHuntPhase, f32, u32)>(&payload)
                                 {
                                     self.prop_hunt.phase = phase;
                                     self.prop_hunt.timer = timer;
                                     self.prop_hunt.round_number = round;
+                                }
+                            }
+                            game_modes::GameMode::CampaignCoop => {}
+                        }
+                    }
+                }
+                ClientEvent::ModeAction {
+                    mode,
+                    player_id,
+                    payload,
+                } => {
+                    if self.is_host() {
+                        match game_modes::GameMode::from_u8(mode) {
+                            game_modes::GameMode::Sandbox => {
+                                if let Ok(act) =
+                                    serde_json::from_slice::<game_modes::SandboxClientAction>(&payload)
+                                {
+                                    let cfg = self.settings.sandbox.clone();
+                                    self.sandbox.apply_client_action(
+                                        player_id,
+                                        act,
+                                        &cfg,
+                                        &mut self.characters,
+                                    );
+                                }
+                            }
+                            game_modes::GameMode::PropHunt => {
+                                if let Ok(act) =
+                                    serde_json::from_slice::<game_modes::PropHuntClientAction>(&payload)
+                                {
+                                    let lid = self.local_id.unwrap_or(0);
+                                    let mut positions: HashMap<u8, [f32; 3]> = self
+                                        .remotes
+                                        .iter()
+                                        .map(|(&id, rp)| (id, rp.render_pos))
+                                        .collect();
+                                    positions.insert(lid, player_pos);
+                                    self.prop_hunt.sync_local_entry(lid);
+                                    self.prop_hunt.apply_client_action(
+                                        player_id,
+                                        act,
+                                        &positions,
+                                        &self.settings.prop_hunt,
+                                    );
+                                    if let Some(me) = self.prop_hunt.players.get(&lid) {
+                                        self.prop_hunt.local_team = me.team;
+                                        self.prop_hunt.local_hp = me.hp;
+                                        self.prop_hunt.local_alive = me.alive;
+                                    }
                                 }
                             }
                             game_modes::GameMode::CampaignCoop => {}
@@ -1080,35 +1262,64 @@ impl Multiplayer {
             rp.interpolate(dt);
         }
 
-        // Send local player pose at 30 Hz + any captured proximity voice frames immediately
+        // Send local player pose at 40 Hz + mode sync + client mode actions + voice frames
+        let lid = self.local_id.unwrap_or(0);
+        if self.is_host() {
+            // Host never needs to re-forward its own local Sandbox actions to itself
+            self.sandbox.pending_client_actions.clear();
+        }
         if let Some(client) = &self.client {
-            if self.is_host()
-                && now.duration_since(self.last_mode_sync_sent) >= Duration::from_millis(350)
-            {
-                self.last_mode_sync_sent = now;
-                match self.settings.game_mode {
+            if self.is_host() {
+                let mode_due = match self.settings.game_mode {
                     game_modes::GameMode::Sandbox => {
-                        if let Ok(bytes) = serde_json::to_vec(&self.sandbox.objects) {
-                            client.send_mode_sync(game_modes::GameMode::Sandbox as u8, bytes);
-                        }
+                        self.sandbox.sync_dirty
+                            || (!self.sandbox.objects.is_empty()
+                                && now.duration_since(self.last_mode_sync_sent)
+                                    >= Duration::from_millis(120))
+                            || now.duration_since(self.last_mode_sync_sent)
+                                >= Duration::from_millis(450)
                     }
                     game_modes::GameMode::PropHunt => {
-                        if let Ok(bytes) = serde_json::to_vec(&(
-                            self.prop_hunt.phase,
-                            self.prop_hunt.timer,
-                            self.prop_hunt.round_number,
-                        )) {
-                            client.send_mode_sync(game_modes::GameMode::PropHunt as u8, bytes);
-                        }
+                        self.prop_hunt.sync_dirty
+                            || now.duration_since(self.last_mode_sync_sent)
+                                >= Duration::from_millis(220)
                     }
-                    game_modes::GameMode::CampaignCoop => {}
+                    game_modes::GameMode::CampaignCoop => false,
+                };
+                if mode_due {
+                    self.last_mode_sync_sent = now;
+                    match self.settings.game_mode {
+                        game_modes::GameMode::Sandbox => {
+                            self.sandbox.sync_dirty = false;
+                            let sync = self.sandbox.capture_sync_state();
+                            if let Ok(bytes) = serde_json::to_vec(&sync) {
+                                client.send_mode_sync(game_modes::GameMode::Sandbox as u8, bytes);
+                            }
+                        }
+                        game_modes::GameMode::PropHunt => {
+                            self.prop_hunt.sync_dirty = false;
+                            self.prop_hunt.sync_local_entry(lid);
+                            let sync = self.prop_hunt.capture_sync_state();
+                            if let Ok(bytes) = serde_json::to_vec(&sync) {
+                                client.send_mode_sync(game_modes::GameMode::PropHunt as u8, bytes);
+                            }
+                        }
+                        game_modes::GameMode::CampaignCoop => {}
+                    }
+                }
+            } else if self.is_client_only() && self.settings.game_mode == game_modes::GameMode::Sandbox {
+                // Forward client Sandbox actions reliably to the authoritative host!
+                for act in std::mem::take(&mut self.sandbox.pending_client_actions) {
+                    if let Ok(bytes) = serde_json::to_vec(&act) {
+                        client.send_mode_action(game_modes::GameMode::Sandbox as u8, bytes);
+                    }
                 }
             }
             let lh = level_hash(&self.current_level);
             for frame in self.voice.drain_captured_frames() {
                 client.send_voice(player_pos, lh, frame);
             }
-            if now.duration_since(self.last_state_send) >= Duration::from_millis(33) {
+            if now.duration_since(self.last_state_send) >= Duration::from_millis(25) {
                 self.last_state_send = now;
                 let mut flags = 0u8;
                 if grounded {
@@ -1142,6 +1353,7 @@ impl Multiplayer {
                 });
             }
         } else {
+            self.sandbox.pending_client_actions.clear();
             // Drain loopback frames cleanly when offline so buffer never stalls
             let _ = self.voice.drain_captured_frames();
         }
@@ -1208,9 +1420,13 @@ impl Multiplayer {
             let grounded = (flags & FLAG_GROUNDED) != 0;
             let spinning = (flags & FLAG_SPINNING) != 0;
             let speed = if (flags & FLAG_JUMPING) != 0 { 3.5 } else { 2.0 };
-            if self.characters.append_character_draws(
-                &cid, pos, yaw, speed, grounded, spinning, anim_time, 1.0, draws,
-            ) {
+            if self
+                .characters
+                .append_character_draws_with_pose(
+                    2, &cid, pos, yaw, speed, grounded, spinning, anim_time, 1.0, None, None, draws,
+                )
+                .is_some()
+            {
                 return;
             }
         }
@@ -1230,6 +1446,8 @@ impl Multiplayer {
             yaw,
             anim_clip_hash,
             anim_time,
+            0.0,
+            0.0,
             p2_color,
             flags,
             draws,
@@ -1440,7 +1658,10 @@ impl Multiplayer {
         }
 
         // 2. Render all online remote players in this EM2 level!
-        if self.is_online() {
+        // While local player is a blindfolded Hunter in Prop Hunt, NEVER render remote players!
+        let blindfolded_hunter = self.settings.game_mode == game_modes::GameMode::PropHunt
+            && self.prop_hunt.is_hunter_blindfolded(true);
+        if self.is_online() && !blindfolded_hunter {
             let my_lh = level_hash(&self.current_level);
             let mut remote_ids: Vec<u8> = self.remotes.keys().copied().collect();
             remote_ids.sort_unstable();
@@ -1451,21 +1672,42 @@ impl Multiplayer {
                 if !rp.has_state || rp.level_hash != my_lh {
                     continue;
                 }
+                // Prop Hunt: render remote Props strictly as their disguised prop (zero brush/Mickey/ears!)
+                if self.settings.game_mode == game_modes::GameMode::PropHunt {
+                    if let Some(st) = self.prop_hunt.players.get(&id) {
+                        if !st.alive {
+                            continue;
+                        }
+                        if let Some((prop, pst)) = self.prop_hunt.prop_for_player(id) {
+                            let pyaw = if pst.prop_locked { pst.locked_yaw } else { rp.render_yaw };
+                            prop.append_at(rp.render_pos, pyaw, 1.0, false, visible);
+                            continue;
+                        }
+                    }
+                }
                 let custom_id = self.remote_characters.get(&id).cloned().unwrap_or_default();
                 let grounded = (rp.flags & FLAG_GROUNDED) != 0;
                 let spinning = (rp.flags & FLAG_SPINNING) != 0;
+                let actor_key = 0x2000_0000 | (id as u64);
                 if self.settings.custom_characters_enabled && !custom_id.is_empty() {
-                    if self.characters.append_character_draws(
-                        &custom_id,
-                        rp.render_pos,
-                        rp.render_yaw,
-                        rp.anim_speed,
-                        grounded,
-                        spinning,
-                        rp.render_anim_time,
-                        1.0,
-                        visible,
-                    ) {
+                    if self
+                        .characters
+                        .append_character_draws_with_pose(
+                            actor_key,
+                            &custom_id,
+                            rp.render_pos,
+                            rp.render_yaw,
+                            rp.anim_speed,
+                            grounded,
+                            spinning,
+                            rp.render_anim_time,
+                            1.0,
+                            None,
+                            None,
+                            visible,
+                        )
+                        .is_some()
+                    {
                         continue;
                     }
                 }
@@ -1532,10 +1774,16 @@ impl Multiplayer {
         if !online || lit_player_templates.is_empty() {
             return;
         }
+        // Blindfolded Hunters in Prop Hunt NEVER see remote players until Hide Phase ends!
+        if self.settings.game_mode == game_modes::GameMode::PropHunt
+            && self.prop_hunt.is_hunter_blindfolded(true)
+        {
+            return;
+        }
         let my_level_hash = level_hash(&self.current_level);
 
-        // Render every remote player currently in this level with their OWN Havok animation,
-        // rotation, camera-facing Mickey ears, paintbrush, and unique pants color
+        // Render every remote player currently in this level with their OWN Prop Hunt disguise,
+        // Cross-Game Custom Character (unique per-player animation tracker!), or animated Mickey
         let mut remote_ids: Vec<u8> = self.remotes.keys().copied().collect();
         remote_ids.sort_unstable();
         for id in remote_ids {
@@ -1545,21 +1793,41 @@ impl Multiplayer {
             if !rp.has_state || rp.level_hash != my_level_hash {
                 continue;
             }
+            if self.settings.game_mode == game_modes::GameMode::PropHunt {
+                if let Some(st) = self.prop_hunt.players.get(&id) {
+                    if !st.alive {
+                        continue;
+                    }
+                    if let Some((prop, pst)) = self.prop_hunt.prop_for_player(id) {
+                        let pyaw = if pst.prop_locked { pst.locked_yaw } else { rp.render_yaw };
+                        prop.append_at(rp.render_pos, pyaw, 1.0, false, draws);
+                        continue;
+                    }
+                }
+            }
             if self.settings.custom_characters_enabled {
                 if let Some(cid) = self.remote_characters.get(&id).filter(|s| !s.is_empty()).cloned() {
                     let grounded = (rp.flags & FLAG_GROUNDED) != 0;
                     let spinning = (rp.flags & FLAG_SPINNING) != 0;
-                    if self.characters.append_character_draws(
-                        &cid,
-                        rp.render_pos,
-                        rp.render_yaw,
-                        rp.anim_speed,
-                        grounded,
-                        spinning,
-                        rp.render_anim_time,
-                        1.0,
-                        draws,
-                    ) {
+                    let actor_key = 0x2000_0000 | (id as u64);
+                    if self
+                        .characters
+                        .append_character_draws_with_pose(
+                            actor_key,
+                            &cid,
+                            rp.render_pos,
+                            rp.render_yaw,
+                            rp.anim_speed,
+                            grounded,
+                            spinning,
+                            rp.render_anim_time,
+                            1.0,
+                            None,
+                            None,
+                            draws,
+                        )
+                        .is_some()
+                    {
                         continue;
                     }
                 }
@@ -1580,6 +1848,8 @@ impl Multiplayer {
                 rp.render_yaw,
                 rp.anim_clip_hash,
                 rp.render_anim_time,
+                rp.anim_speed,
+                rp.vel[1],
                 rp.info.color_slot,
                 rp.flags,
                 draws,
@@ -1587,7 +1857,8 @@ impl Multiplayer {
         }
     }
 
-    /// Draw floating overhead usernames (colored to match each player's unique pants color),
+    /// Draw floating overhead usernames (colored to match each player's unique pants color,
+    /// strictly hidden for opposing Props in Prop Hunt!), world-space overhead chat bubbles,
     /// text chat overlay, Discord join-request toast, voice HUD badge, and F9 lobby window.
     pub fn draw_overlays(
         &mut self,
@@ -1597,10 +1868,60 @@ impl Multiplayer {
         local_pos: [f32; 3],
     ) {
         self.draw_nameplates(ui, viewport, view_projection, local_pos);
+        self.draw_chat_bubbles(ui, viewport, view_projection, local_pos);
         self.draw_top_right_badge(ui.ctx(), viewport);
         self.draw_discord_request_toast(ui.ctx(), viewport);
         self.draw_chat_overlay(ui.ctx(), viewport);
         self.draw_floating_lobby_window(ui.ctx());
+    }
+
+    fn project_world_to_viewport(
+        world_pos: [f32; 3],
+        viewport: egui::Rect,
+        view_projection: &[f32; 16],
+    ) -> Option<egui::Pos2> {
+        let clip: [f32; 4] = std::array::from_fn(|row| {
+            view_projection[row] * world_pos[0]
+                + view_projection[4 + row] * world_pos[1]
+                + view_projection[8 + row] * world_pos[2]
+                + view_projection[12 + row]
+        });
+        if !clip.iter().all(|v| v.is_finite())
+            || clip[3] <= 0.1
+            || clip[0].abs() > clip[3] * 1.15
+            || clip[1].abs() > clip[3] * 1.15
+            || clip[2].abs() > clip[3]
+        {
+            return None;
+        }
+        Some(
+            viewport.center()
+                + egui::vec2(
+                    0.5 * viewport.width() * clip[0] / clip[3],
+                    -0.5 * viewport.height() * clip[1] / clip[3],
+                ),
+        )
+    }
+
+    /// Returns `true` if a remote player's overhead nameplate / speech bubble should be hidden
+    /// to protect Prop Hunt stealth (Hunters NEVER see tags/bubbles on disguised Props!).
+    fn hide_overhead_in_prop_hunt(&self, remote_id: u8) -> bool {
+        if self.settings.game_mode != game_modes::GameMode::PropHunt {
+            return false;
+        }
+        if self.prop_hunt.is_hunter_blindfolded(true) {
+            return true;
+        }
+        let remote_team = self
+            .prop_hunt
+            .players
+            .get(&remote_id)
+            .map(|s| s.team)
+            .unwrap_or(game_modes::PropHuntTeam::Prop);
+        // Hide ALL opposing-team nameplates & chat bubbles (and NEVER show any tag over a Prop to a Hunter!)
+        remote_team != self.prop_hunt.local_team
+            || (self.prop_hunt.local_team == game_modes::PropHuntTeam::Hunter
+                && remote_team == game_modes::PropHuntTeam::Prop)
     }
 
     fn draw_nameplates(
@@ -1613,12 +1934,25 @@ impl Multiplayer {
         if !self.is_online() {
             return;
         }
+        if self.settings.game_mode == game_modes::GameMode::PropHunt
+            && self.prop_hunt.is_hunter_blindfolded(true)
+        {
+            return;
+        }
         let my_level_hash = level_hash(&self.current_level);
         let now = Instant::now();
         let painter = ui.painter().with_clip_rect(viewport);
 
-        for rp in self.remotes.values() {
+        for (&id, rp) in &self.remotes {
             if !rp.has_state || rp.level_hash != my_level_hash {
+                continue;
+            }
+            if self.hide_overhead_in_prop_hunt(id) {
+                continue;
+            }
+            if self.settings.game_mode == game_modes::GameMode::PropHunt
+                && self.prop_hunt.players.get(&id).is_some_and(|s| !s.alive)
+            {
                 continue;
             }
             let head = [rp.render_pos[0], rp.render_pos[1] + 2.15, rp.render_pos[2]];
@@ -1629,26 +1963,10 @@ impl Multiplayer {
             if dist > 70.0 {
                 continue;
             }
-
-            let clip: [f32; 4] = std::array::from_fn(|row| {
-                view_projection[row] * head[0]
-                    + view_projection[4 + row] * head[1]
-                    + view_projection[8 + row] * head[2]
-                    + view_projection[12 + row]
-            });
-            if !clip.iter().all(|v| v.is_finite())
-                || clip[3] <= 0.1
-                || clip[0].abs() > clip[3] * 1.1
-                || clip[1].abs() > clip[3] * 1.1
-                || clip[2].abs() > clip[3]
-            {
+            let Some(screen_pos) = Self::project_world_to_viewport(head, viewport, view_projection)
+            else {
                 continue;
-            }
-            let screen_pos = viewport.center()
-                + egui::vec2(
-                    0.5 * viewport.width() * clip[0] / clip[3],
-                    -0.5 * viewport.height() * clip[1] / clip[3],
-                );
+            };
 
             let pcol = pants_color(rp.info.color_slot);
             let speaking = rp.is_speaking(now);
@@ -1684,6 +2002,120 @@ impl Multiplayer {
                 egui::StrokeKind::Inside,
             );
             painter.galley(pill_rect.min + pad, galley, pcol.text_color());
+        }
+    }
+
+    /// Render crisp world-space speech bubbles above speaking players' heads (both local & remote!).
+    fn draw_chat_bubbles(
+        &mut self,
+        ui: &egui::Ui,
+        viewport: egui::Rect,
+        view_projection: &[f32; 16],
+        local_pos: [f32; 3],
+    ) {
+        let now = Instant::now();
+        self.chat_bubbles
+            .retain(|_, b| now.duration_since(b.created_at).as_secs_f32() < CHAT_BUBBLE_SECS);
+        if self
+            .local_chat_bubble
+            .as_ref()
+            .is_some_and(|b| now.duration_since(b.created_at).as_secs_f32() >= CHAT_BUBBLE_SECS)
+        {
+            self.local_chat_bubble = None;
+        }
+        if self.settings.game_mode == game_modes::GameMode::PropHunt
+            && self.prop_hunt.is_hunter_blindfolded(true)
+        {
+            return;
+        }
+
+        let painter = ui.painter().with_clip_rect(viewport);
+        let draw_one = |world_pos: [f32; 3], bubble: &ChatBubble, y_offset: f32| {
+            let age = now.duration_since(bubble.created_at).as_secs_f32();
+            let fade = if age > CHAT_BUBBLE_SECS - 1.2 {
+                ((CHAT_BUBBLE_SECS - age) / 1.2).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            if fade <= 0.02 {
+                return;
+            }
+            let head = [world_pos[0], world_pos[1] + y_offset, world_pos[2]];
+            let Some(anchor) = Self::project_world_to_viewport(head, viewport, view_projection)
+            else {
+                return;
+            };
+            let pcol = pants_color(bubble.color_slot);
+            let bg_a = (225.0 * fade) as u8;
+            let fg_a = (255.0 * fade) as u8;
+            let text_col = egui::Color32::from_rgba_unmultiplied(244, 248, 255, fg_a);
+            let galley = painter.layout(
+                bubble.text.clone(),
+                egui::FontId::proportional(13.5),
+                text_col,
+                220.0,
+            );
+            let pad = egui::vec2(10.0, 6.0);
+            let size = galley.size() + pad * 2.0;
+            let tail_h = 7.0;
+            let rect = egui::Rect::from_center_size(
+                egui::pos2(anchor.x, anchor.y - size.y * 0.5 - tail_h),
+                size,
+            );
+            let bg = egui::Color32::from_rgba_unmultiplied(15, 20, 30, bg_a);
+            let border = pcol.egui_color().gamma_multiply(fade);
+            painter.rect_filled(rect, 8.0, bg);
+            painter.rect_stroke(
+                rect,
+                8.0,
+                egui::Stroke::new(1.5, border),
+                egui::StrokeKind::Inside,
+            );
+            // Speech-bubble pointer triangle pointing down toward the player's head
+            let tip = egui::pos2(anchor.x, rect.bottom() + tail_h);
+            let left = egui::pos2(anchor.x - 6.0, rect.bottom() - 1.0);
+            let right = egui::pos2(anchor.x + 6.0, rect.bottom() - 1.0);
+            painter.add(egui::Shape::convex_polygon(
+                vec![left, right, tip],
+                bg,
+                egui::Stroke::new(1.2, border),
+            ));
+            painter.galley(rect.min + pad, galley, text_col);
+        };
+
+        // Local player's own chat bubble (visible right above your head!)
+        if let Some(ref b) = self.local_chat_bubble {
+            let y_off = if self.settings.game_mode == game_modes::GameMode::PropHunt
+                && self.prop_hunt.local_team == game_modes::PropHuntTeam::Prop
+            {
+                self.prop_hunt
+                    .prop_by_id(self.prop_hunt.local_prop_id)
+                    .map_or(1.6, |p| p.height + 0.55)
+            } else {
+                2.05
+            };
+            draw_one(local_pos, b, y_off);
+        }
+
+        // Remote players' chat bubbles (respecting Prop Hunt stealth!)
+        let my_lh = level_hash(&self.current_level);
+        for (&id, bubble) in &self.chat_bubbles {
+            if self.hide_overhead_in_prop_hunt(id) {
+                continue;
+            }
+            let Some(rp) = self.remotes.get(&id) else {
+                continue;
+            };
+            if !rp.has_state || rp.level_hash != my_lh {
+                continue;
+            }
+            let dx = rp.render_pos[0] - local_pos[0];
+            let dy = rp.render_pos[1] - local_pos[1];
+            let dz = rp.render_pos[2] - local_pos[2];
+            if dx * dx + dy * dy + dz * dz > 55.0 * 55.0 {
+                continue;
+            }
+            draw_one(rp.render_pos, bubble, 2.55);
         }
     }
 
@@ -1800,19 +2232,19 @@ impl Multiplayer {
         let has_recent = self
             .chat_log
             .back()
-            .is_some_and(|m| now.duration_since(m.received_at) < Duration::from_secs(11));
-        if !self.chat_open && !has_recent {
+            .is_some_and(|m| now.duration_since(m.received_at) < Duration::from_secs(12));
+        if !self.chat_open && !has_recent && !self.is_online() {
             return;
         }
 
         let chat_width = (viewport.width() * 0.34).clamp(280.0, 440.0);
-        let pos = egui::pos2(viewport.left() + 14.0, viewport.bottom() - 18.0);
+        let pos = egui::pos2(viewport.left() + 14.0, viewport.bottom() - 48.0);
         egui::Area::new(egui::Id::new("blotworx_mp_chat"))
             .order(egui::Order::Foreground)
             .pivot(egui::Align2::LEFT_BOTTOM)
             .fixed_pos(pos)
             .show(ctx, |ui| {
-                let bg_alpha = if self.chat_open { 215 } else { 155 };
+                let bg_alpha = if self.chat_open { 225 } else if has_recent { 165 } else { 110 };
                 egui::Frame::new()
                     .fill(egui::Color32::from_rgba_unmultiplied(12, 15, 22, bg_alpha))
                     .stroke(egui::Stroke::new(
@@ -1826,59 +2258,74 @@ impl Multiplayer {
                         let max_msgs = if self.chat_open { 12 } else { 6 };
                         let total = self.chat_log.len();
                         let skip = total.saturating_sub(max_msgs);
-                        egui::ScrollArea::vertical()
-                            .max_height(if self.chat_open { 190.0 } else { 120.0 })
-                            .stick_to_bottom(true)
-                            .show(ui, |ui| {
-                                for msg in self.chat_log.iter().skip(skip) {
-                                    if !self.chat_open
-                                        && now.duration_since(msg.received_at)
-                                            > Duration::from_secs(11)
-                                    {
-                                        continue;
-                                    }
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 5.0;
-                                        if msg.is_system {
-                                            ui.colored_label(
-                                                egui::Color32::from_rgb(155, 195, 235),
-                                                &msg.text,
-                                            );
-                                        } else {
-                                            let c = pants_color(msg.color_slot).text_color();
-                                            ui.colored_label(c, format!("{}:", msg.sender));
-                                            ui.label(&msg.text);
+                        if has_recent || self.chat_open {
+                            egui::ScrollArea::vertical()
+                                .max_height(if self.chat_open { 190.0 } else { 120.0 })
+                                .stick_to_bottom(true)
+                                .show(ui, |ui| {
+                                    for msg in self.chat_log.iter().skip(skip) {
+                                        if !self.chat_open
+                                            && now.duration_since(msg.received_at)
+                                                > Duration::from_secs(12)
+                                        {
+                                            continue;
                                         }
-                                    });
-                                }
-                            });
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 5.0;
+                                            if msg.is_system {
+                                                ui.colored_label(
+                                                    egui::Color32::from_rgb(155, 195, 235),
+                                                    &msg.text,
+                                                );
+                                            } else {
+                                                let c = pants_color(msg.color_slot).text_color();
+                                                ui.colored_label(c, format!("{}:", msg.sender));
+                                                ui.colored_label(egui::Color32::from_rgb(238, 242, 250), &msg.text);
+                                            }
+                                        });
+                                    }
+                                });
+                        }
 
                         if self.chat_open {
                             ui.add_space(4.0);
+                            // Strip the opening 'T' keypress if egui delivered Event::Text("t") on the same frame
+                            let opened_now = self.chat_opened_this_frame;
+                            let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            let esc_pressed = ui.input(|i| i.key_pressed(egui::Key::Escape));
                             ui.horizontal(|ui| {
                                 let resp = ui.add_sized(
                                     egui::vec2(chat_width - 66.0, 24.0),
                                     egui::TextEdit::singleline(&mut self.chat_draft)
+                                        .id(egui::Id::new("blotworx_chat_input"))
+                                        .char_limit(180)
                                         .hint_text("Type message (Enter to send, Esc to close)..."),
                                 );
-                                if self.chat_focus_requested {
+                                if opened_now {
+                                    self.chat_draft.clear();
+                                    resp.request_focus();
+                                    self.chat_focus_requested = false;
+                                } else if self.chat_focus_requested {
                                     resp.request_focus();
                                     self.chat_focus_requested = false;
                                 }
-                                let send_enter =
-                                    resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                                 let send_btn = ui.button("Send").clicked();
+                                let send_enter = !opened_now
+                                    && enter_pressed
+                                    && (resp.lost_focus() || resp.has_focus());
                                 if send_enter || send_btn {
                                     self.submit_chat_draft();
                                     self.chat_open = false;
-                                }
-                                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                } else if !opened_now && esc_pressed {
                                     self.chat_draft.clear();
                                     self.chat_open = false;
+                                    ctx.input_mut(|i| {
+                                        i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+                                    });
                                 }
                             });
                         } else {
-                            ui.weak("Press T to chat · Hold V for proximity voice");
+                            ui.weak("Press [T] to chat · Hold [V] for proximity voice");
                         }
                     });
             });
@@ -1890,11 +2337,17 @@ impl Multiplayer {
         if text.is_empty() {
             return;
         }
+        let color_slot = self.local_color_slot();
+        // Always show our own overhead speech bubble immediately for snappy feedback!
+        self.local_chat_bubble = Some(ChatBubble {
+            text: text.clone(),
+            color_slot,
+            created_at: Instant::now(),
+        });
         if let Some(client) = &self.client {
             client.send_chat(text);
         } else {
-            // Allow local chat testing even before hosting/joining
-            let color_slot = self.local_color_slot();
+            // Allow local chat + bubble testing even when offline
             self.chat_log.push_back(ChatEntry {
                 sender: self.username.clone(),
                 text,
@@ -1985,16 +2438,22 @@ impl Multiplayer {
                         });
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("Start / Restart Prop Hunt Round").clicked() {
-                                self.prop_hunt.start_round(&self.settings.prop_hunt, self.p2_client.is_some());
+                                self.start_prop_hunt_round(self.p2_client.is_some());
                             }
                             if ui.button("Swap My Team (Prop <-> Hunter)").clicked() {
-                                self.prop_hunt.local_team = match self.prop_hunt.local_team {
-                                    game_modes::PropHuntTeam::Prop => game_modes::PropHuntTeam::Hunter,
-                                    game_modes::PropHuntTeam::Hunter => game_modes::PropHuntTeam::Prop,
-                                };
+                                self.dispatch_prop_hunt_action(
+                                    game_modes::PropHuntClientAction::SwapTeam,
+                                    [0.0; 3],
+                                );
                             }
                             if ui.button("Morph Next Prop (E)").clicked() {
                                 self.prop_hunt.cycle_local_prop(1, &self.settings.prop_hunt);
+                                let pid = self.prop_hunt.local_prop_id;
+                                let pname = self.prop_hunt.prop_by_id(pid).map(|p| p.name.clone()).unwrap_or_default();
+                                self.dispatch_prop_hunt_action(
+                                    game_modes::PropHuntClientAction::Morph { prop_id: pid, prop_name: pname },
+                                    [0.0; 3],
+                                );
                             }
                         });
                     }
@@ -2185,7 +2644,7 @@ impl Multiplayer {
 
         ui.separator();
 
-        // 2. Host / Join Controls (Zero-Port-Forwarding Online Room Code by Default)
+        // 2. Host / Join Controls + Built-In Public Lobby Browser (Public ON by default!)
         if !self.is_online() {
             ui.columns(2, |cols| {
                 cols[0].strong("Host Online Lobby (No Port Forwarding)");
@@ -2204,6 +2663,20 @@ impl Multiplayer {
                         self.room_code_input = relay::generate_room_code();
                     }
                 });
+                cols[0].horizontal(|ui| {
+                    ui.checkbox(&mut self.settings.public_lobby, "Public Lobby (List in Browser)");
+                });
+                if self.settings.public_lobby {
+                    cols[0].horizontal(|ui| {
+                        ui.label("Lobby Name:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.settings.lobby_name)
+                                .desired_width(160.0)
+                                .hint_text(format!("{}'s Lobby", self.username))
+                                .char_limit(32),
+                        );
+                    });
+                }
                 if cols[0].button("Host Online Game (Up to 16)").clicked() {
                     self.host();
                 }
@@ -2219,8 +2692,56 @@ impl Multiplayer {
                     let target = self.join_input.clone();
                     self.join(&target);
                 }
-                cols[1].weak("Paste a Room Code, Discord invite, or LAN IP:Port.");
+                cols[1].weak("Paste a Room Code, Discord invite, or pick a Public Lobby below.");
             });
+
+            // Built-in Live Public Lobby Browser
+            ui.add_space(6.0);
+            self.lobby_browser.ensure_started();
+            let (public_lobbies, browser_status) = self.lobby_browser.snapshot();
+            let mut join_browser_code: Option<String> = None;
+            egui::Frame::new()
+                .fill(egui::Color32::from_rgba_unmultiplied(18, 24, 34, 210))
+                .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(60, 105, 165)))
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.colored_label(
+                            egui::Color32::from_rgb(115, 210, 255),
+                            format!("Public Lobby Browser ({})", public_lobbies.len()),
+                        );
+                        ui.weak(&browser_status);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Refresh").clicked() {
+                                self.lobby_browser.refresh();
+                            }
+                        });
+                    });
+                    if public_lobbies.is_empty() {
+                        ui.weak("No public lobbies found yet — click Host Online Game (Public Lobby is ON by default!).");
+                    } else {
+                        egui::ScrollArea::vertical().id_salt("ingame_lobby_browser").max_height(125.0).show(ui, |ui| {
+                            for l in &public_lobbies {
+                                ui.horizontal(|ui| {
+                                    ui.strong(&l.lobby_name);
+                                    ui.weak(format!("({})", l.room_code));
+                                    ui.colored_label(egui::Color32::from_rgb(130, 215, 255), &l.game_mode);
+                                    ui.weak(format!("· {} · {}/{}", l.level_name, l.players, l.max_players));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if ui.small_button("Join").clicked() {
+                                            join_browser_code = Some(l.room_code.clone());
+                                        }
+                                    });
+                                });
+                            }
+                        });
+                    }
+                });
+            if let Some(code) = join_browser_code {
+                self.join_input = code.clone();
+                self.join(&code);
+            }
 
             ui.collapsing("Advanced: Direct LAN Host (UDP)", |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -2303,6 +2824,9 @@ impl Multiplayer {
                     self.disconnect();
                 }
                 if self.is_host() {
+                    if ui.checkbox(&mut self.settings.public_lobby, "Public Lobby").changed() {
+                        self.broadcast_lobby_settings();
+                    }
                     ui.weak("· Host Authoritative (All players sync to your world)");
                 } else if self.is_client_only() {
                     ui.weak("· Synced to Host's World & Progression");

@@ -1523,12 +1523,16 @@ impl Bootstrap {
             && self.multiplayer.prop_hunt.is_hunter_blindfolded(true);
         let in_sandbox = self.multiplayer.settings.game_mode == super::multiplayer::game_modes::GameMode::Sandbox;
         let em2_free_move = em2_static_world || in_sandbox;
-        if self.options_open || (!em2_free_move && events.playtest_dialogue_blocks_input()) || self.multiplayer.wants_keyboard_input() || (in_sandbox && self.multiplayer.sandbox.menu_open) {
+        if self.options_open || em2_blindfolded || (!em2_free_move && events.playtest_dialogue_blocks_input()) || self.multiplayer.wants_keyboard_input() || (in_sandbox && self.multiplayer.sandbox.menu_open) {
             input = Default::default();
             explicit_use = false;
             spin_pressed = false;
             paint = false;
             thinner = false;
+            if em2_blindfolded {
+                self.look_accum = [0.; 2];
+                controller.player.velocity = [0.0; 3];
+            }
         }
         if !em2_free_move && !events.player_movement_enabled() { input.movement = [0.; 2]; }
         controller.player.script_input_restricted = if em2_free_move {
@@ -1548,7 +1552,7 @@ impl Bootstrap {
             input.jump_pressed = false;
             input.jump_held = false;
         }
-        controller.motion_enabled = !self.multiplayer.sandbox.noclip;
+        controller.motion_enabled = !self.multiplayer.sandbox.noclip && !em2_blindfolded;
         if input.jump_pressed && controller.player.grounded && controller.motion_enabled {
             self.multiplayer.play_local_character_cue(super::multiplayer::custom_characters::CharacterAudioCue::Jump);
         }
@@ -1929,7 +1933,7 @@ impl Bootstrap {
             self.vp.fov_degrees=self.preferences.fov;
         }
         let paused = self.capture.is_none()
-            && pause.update(&ctx, !self.options_open && movie_player.is_none());
+            && pause.update(&ctx, !self.options_open && movie_player.is_none() && !self.multiplayer.is_chat_open());
         let vibration = self.scene_events.as_ref()
             .filter(|_| !paused && movie_player.is_none() && ctx.input(|input| input.focused))
             .map_or([0.; 4], |events| events.rumble_remaining());
@@ -2008,16 +2012,20 @@ impl Bootstrap {
             // middle of the screen; movement past the box's edge turns the camera (see
             // em2_cursor_camera). While captured the OS cursor is hidden and held at the centre of
             // the window; Esc releases it, clicking the window captures it again.
+            let ui_busy = self.options_open
+                || self.multiplayer.wants_keyboard_input()
+                || (self.multiplayer.settings.game_mode == super::multiplayer::game_modes::GameMode::Sandbox
+                    && self.multiplayer.sandbox.menu_open);
             let (space,use_key,spin,escape,click,motion,dt,half,center)=ctx.input(|i|(
                 i.key_pressed(egui::Key::Space),
                 i.key_pressed(egui::Key::E),
                 i.key_pressed(egui::Key::Q) || i.key_pressed(egui::Key::F),
                 i.key_pressed(egui::Key::Escape),
                 i.pointer.primary_pressed(),i.pointer.motion().unwrap_or_default(),i.stable_dt,i.viewport_rect().size()*0.5,i.viewport_rect().center()));
-            if space && !paused {self.jump_latch=true;}
-            if use_key && !paused {self.use_latch=true;}
-            if spin && !paused {self.spin_latch=true;}
-            if escape {self.mouse_captured=false;} else if click&&!paused&&!self.mouse_captured&&!self.options_open {self.mouse_captured=true;}
+            if space && !paused && !ui_busy {self.jump_latch=true;}
+            if use_key && !paused && !ui_busy {self.use_latch=true;}
+            if spin && !paused && !ui_busy {self.spin_latch=true;}
+            if escape || ui_busy {self.mouse_captured=false;} else if click&&!paused&&!self.mouse_captured&&!ui_busy {self.mouse_captured=true;}
             if self.mouse_captured&&ctx.input(|i|i.focused) {ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(center));}
             if self.mouse_applied!=Some(self.mouse_captured) {
                 self.mouse_applied=Some(self.mouse_captured);
@@ -2274,12 +2282,36 @@ impl Bootstrap {
                 point.iter().all(|v|v.is_finite()).then_some([point[0],point[1],point[2]])
             });
         }
-        if !self.multiplayer.sandbox.noclip {
+        let em2_in_prophunt = self.multiplayer.settings.game_mode == super::multiplayer::game_modes::GameMode::PropHunt;
+        if !self.multiplayer.sandbox.noclip && !em2_in_prophunt {
             match self.presented_camera(size).and_then(|frame|frame.map(|frame| {
                 Ok(viewport3d::CameraOverride{eye:frame.eye,view:frame.view(),projection:frame.projection()?})
             }).transpose()) {
                 Ok(camera)=>self.vp.camera_override=camera,
                 Err(error)=>self.report["camera_error"]=serde_json::json!(format!("{error:#}")),
+            }
+        }
+        // In Prop Hunt, pull the orbit camera safely clear of nearby walls/objects via sphere cast
+        // so you NEVER clip inside or see through nearby geometry!
+        if em2_in_prophunt {
+            if let (Some(ctrl), Some(world)) = (self.playtest.as_ref(), self.static_collision.as_ref()) {
+                let prop_h = if self.multiplayer.prop_hunt.local_team == super::multiplayer::game_modes::PropHuntTeam::Prop {
+                    self.multiplayer.prop_hunt.prop_by_id(self.multiplayer.prop_hunt.local_prop_id)
+                        .map_or(0.85, |p| (p.height * 0.62).clamp(0.42, 1.35))
+                } else {
+                    1.0
+                };
+                self.vp.camera_target = [ctrl.player.position[0], ctrl.player.position[1] + prop_h, ctrl.player.position[2]];
+                let (sy, cy) = self.vp.yaw.sin_cos();
+                let (sp, cp) = self.vp.pitch.sin_cos();
+                let desired = self.preferences.distance.clamp(2.5, 10.0);
+                let delta = [cy * cp * desired, sp * desired, sy * cp * desired];
+                let clear = world.collision
+                    .with_player_queries(|| world.collision.sphere_hits(self.vp.camera_target, delta, 0.26))
+                    .ok()
+                    .and_then(|hits| hits.iter().map(|h| h.fraction).filter(|f| f.is_finite() && *f >= 0.02).min_by(|a, b| a.total_cmp(b)))
+                    .map_or(desired, |f| (f * desired - 0.28).max(0.55));
+                self.vp.distance = clear.clamp(0.55, desired);
             }
         }
         // Uncapped presentation: the simulation stays on the game's 30 Hz step; each drawn frame
@@ -2358,7 +2390,7 @@ impl Bootstrap {
                 }
             }
             if self.multiplayer.settings.game_mode == super::multiplayer::game_modes::GameMode::PropHunt {
-                self.multiplayer.prop_hunt.ensure_world_props_from_entities(em2_lh, &em2_world_handles, &self.draws);
+                self.multiplayer.prop_hunt.ensure_curated_props(em2_lh, &em2_world_handles, &self.draws, &mut self.multiplayer.characters);
             } else if self.multiplayer.settings.game_mode == super::multiplayer::game_modes::GameMode::Sandbox {
                 self.multiplayer.sandbox.ensure_world_props_from_entities(em2_lh, &em2_world_handles, &self.draws);
             }
@@ -2464,13 +2496,30 @@ impl Bootstrap {
                 if !paused && !self.multiplayer.wants_keyboard_input() {
                     match self.multiplayer.settings.game_mode {
                         super::multiplayer::game_modes::GameMode::PropHunt => {
-                            if ticks > 0 {
-                                self.multiplayer.prop_hunt.tick(
-                                    ticks as f32 * super::STEP,
-                                    &self.multiplayer.settings.prop_hunt,
-                                    self.split.active,
-                                    ctrl.player.position,
-                                );
+                            let ph_dt = ticks as f32 * super::STEP;
+                            if !self.multiplayer.is_client_only() {
+                                if self.multiplayer.prop_hunt.phase == super::multiplayer::game_modes::PropHuntPhase::Waiting {
+                                    self.multiplayer.start_prop_hunt_round(self.split.active);
+                                } else if ticks > 0 {
+                                    let prev_phase = self.multiplayer.prop_hunt.phase;
+                                    self.multiplayer.prop_hunt.tick(
+                                        ph_dt,
+                                        &self.multiplayer.settings.prop_hunt,
+                                        self.split.active,
+                                        ctrl.player.position,
+                                    );
+                                    if self.multiplayer.prop_hunt.phase != prev_phase {
+                                        if self.multiplayer.prop_hunt.phase == super::multiplayer::game_modes::PropHuntPhase::Hiding {
+                                            self.multiplayer.prop_hunt.round_number = self.multiplayer.prop_hunt.round_number.saturating_sub(1);
+                                            self.multiplayer.start_prop_hunt_round(self.split.active);
+                                        } else {
+                                            self.multiplayer.prop_hunt.sync_dirty = true;
+                                        }
+                                    }
+                                }
+                            } else if ticks > 0 {
+                                self.multiplayer.prop_hunt.taunt_cooldown = (self.multiplayer.prop_hunt.taunt_cooldown - ph_dt).max(0.0);
+                                self.multiplayer.prop_hunt.timer = (self.multiplayer.prop_hunt.timer - ph_dt).max(0.0);
                             }
                             if self.multiplayer.prop_hunt.is_hunter_blindfolded(true) {
                                 ctrl.player.velocity = [0.0; 3];
@@ -2482,13 +2531,14 @@ impl Bootstrap {
                                 i.key_pressed(egui::Key::Q),
                             ));
                             if self.multiplayer.prop_hunt.local_team == super::multiplayer::game_modes::PropHuntTeam::Prop {
+                                let mut morphed = false;
                                 if mn {
                                     let (sy, cy) = ctrl.camera_yaw.sin_cos();
                                     let (sp_a, cp_a) = ctrl.camera_pitch.sin_cos();
                                     let fwd = [-cy * cp_a, -sp_a, -sy * cp_a];
                                     let eye_p = [
                                         ctrl.player.position[0] + cy * cp_a * self.vp.distance,
-                                        ctrl.player.position[1] + 1.1 + sp_a * self.vp.distance,
+                                        ctrl.player.position[1] + 0.9 + sp_a * self.vp.distance,
                                         ctrl.player.position[2] + sy * cp_a * self.vp.distance,
                                     ];
                                     if !self.multiplayer.prop_hunt.morph_to_aimed_world_prop(
@@ -2496,8 +2546,18 @@ impl Bootstrap {
                                     ) {
                                         self.multiplayer.prop_hunt.cycle_local_prop(1, &self.multiplayer.settings.prop_hunt);
                                     }
+                                    morphed = true;
                                 } else if mp {
                                     self.multiplayer.prop_hunt.cycle_local_prop(-1, &self.multiplayer.settings.prop_hunt);
+                                    morphed = true;
+                                }
+                                if morphed {
+                                    let pid = self.multiplayer.prop_hunt.local_prop_id;
+                                    let pname = self.multiplayer.prop_hunt.prop_by_id(pid).map(|p| p.name.clone()).unwrap_or_default();
+                                    self.multiplayer.dispatch_prop_hunt_action(
+                                        super::multiplayer::game_modes::PropHuntClientAction::Morph { prop_id: pid, prop_name: pname },
+                                        ctrl.player.position,
+                                    );
                                 }
                                 let cur_pid = self.multiplayer.prop_hunt.local_prop_id;
                                 if cur_pid != 0 && cur_pid != self.multiplayer.prop_hunt.applied_hull_prop_id {
@@ -2514,11 +2574,37 @@ impl Bootstrap {
                                 if rl {
                                     self.multiplayer.prop_hunt.local_prop_locked = !self.multiplayer.prop_hunt.local_prop_locked;
                                     self.multiplayer.prop_hunt.local_locked_yaw = ctrl.player.yaw;
+                                    self.multiplayer.dispatch_prop_hunt_action(
+                                        super::multiplayer::game_modes::PropHuntClientAction::SetLock {
+                                            locked: self.multiplayer.prop_hunt.local_prop_locked,
+                                            yaw: self.multiplayer.prop_hunt.local_locked_yaw,
+                                        },
+                                        ctrl.player.position,
+                                    );
                                 }
                                 if tq {
                                     let uname = self.multiplayer.username.clone();
-                                    self.multiplayer.prop_hunt.trigger_taunt(ctrl.player.position, &uname);
+                                    if self.multiplayer.prop_hunt.trigger_taunt(ctrl.player.position, &uname) {
+                                        self.multiplayer.dispatch_prop_hunt_action(
+                                            super::multiplayer::game_modes::PropHuntClientAction::Taunt {
+                                                pos: ctrl.player.position,
+                                                who: uname,
+                                            },
+                                            ctrl.player.position,
+                                        );
+                                    }
                                 }
+                            } else if !self.multiplayer.prop_hunt.is_hunter_blindfolded(true)
+                                && self.scene_events.as_ref().is_some_and(|e| e.spin_active())
+                                && self.multiplayer.is_online()
+                            {
+                                self.multiplayer.dispatch_prop_hunt_action(
+                                    super::multiplayer::game_modes::PropHuntClientAction::HunterAttack {
+                                        pos: ctrl.player.position,
+                                        radius: 3.2,
+                                    },
+                                    ctrl.player.position,
+                                );
                             }
                         }
                         super::multiplayer::game_modes::GameMode::Sandbox => {
@@ -2643,11 +2729,14 @@ impl Bootstrap {
                                 self.multiplayer.sandbox.update_physgun(eye_p, fwd, rot, dd, sb_dt, &em2_world_handles);
                             }
                             if let Some(sc_col) = self.static_collision.as_mut() {
-                                self.multiplayer.sandbox.sync_world_collisions(|key, offset, rot, present| {
+                                let havok_backed = self.multiplayer.sandbox.sync_world_collisions(|key, offset, rot, present| {
                                     let sc = key >> 20;
                                     let ent = (key & 0xF_FFFF) as u32;
-                                    sc_col.set_source_transform(sc, ent, offset, rot, present);
+                                    sc_col.set_source_transform(sc, ent, offset, rot, present)
                                 });
+                                if !self.multiplayer.sandbox.noclip {
+                                    self.multiplayer.sandbox.resolve_player_vs_objects_with_fallback(&mut ctrl.player, &havok_backed);
+                                }
                             }
                         }
                         super::multiplayer::game_modes::GameMode::CampaignCoop => {}
@@ -2852,7 +2941,8 @@ impl Bootstrap {
                             }
                         } else if !self.multiplayer.p2_custom_character.is_empty() {
                             let cid = self.multiplayer.p2_custom_character.clone();
-                            self.multiplayer.characters.append_character_draws(
+                            let _ = self.multiplayer.characters.append_character_draws_with_pose(
+                                2,
                                 &cid,
                                 p2_ctrl.player.position,
                                 p2_ctrl.player.yaw,
@@ -2861,6 +2951,8 @@ impl Bootstrap {
                                 self.split.p2_spin_timer > 0.0,
                                 self.split.p2_anim_time,
                                 1.0,
+                                None,
+                                None,
                                 &mut visible,
                             );
                         }
@@ -2939,8 +3031,10 @@ impl Bootstrap {
                     |c| (c.player.position, c.player.velocity, c.player.yaw, c.player.grounded),
                 );
                 let (sy, cy) = self.vp.yaw.sin_cos();
+                let em2_spinning = self.scene_events.as_ref().is_some_and(|e| e.spin_active());
+                let em2_anim_t = self.ticks as f32 * super::STEP;
                 self.multiplayer.tick(
-                    ui.ctx(), &level_name, p_pos, p_vel, p_yaw, p_grounded, false, None, 0, 0., eye, [-sy, 0., cy],
+                    ui.ctx(), &level_name, p_pos, p_vel, p_yaw, p_grounded, em2_spinning, None, 0, em2_anim_t, eye, [-sy, 0., cy],
                 );
                 self.multiplayer.draw_overlays(ui, rect, &view_projection, p_pos);
                 match self.multiplayer.settings.game_mode {

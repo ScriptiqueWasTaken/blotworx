@@ -58,7 +58,8 @@ pub(super) fn draw_at_labeled(
         Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)), Color32::WHITE,
     );
     if let Some(text) = label {
-        let font = egui::FontId::proportional((size.y * 0.30).clamp(11.0, 18.0));
+        let scale = if text.chars().count() > 2 { 0.20 } else { 0.30 };
+        let font = egui::FontId::proportional((size.y * scale).clamp(10.0, 18.0));
         painter.text(center + egui::vec2(1.0, 1.0), egui::Align2::CENTER_CENTER, text, font.clone(), Color32::from_black_alpha(190));
         painter.text(center, egui::Align2::CENTER_CENTER, text, font, Color32::WHITE);
     }

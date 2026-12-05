@@ -100,6 +100,24 @@ impl Catalog {
         if !condition(sequence.condition.tag,&sequence.condition.fields,globals)? {return Ok(false);}
         self.pending=Some(Start {owner,resource,context,cursor:0});Ok(true)
     }
+    /// ConversationComponent use: the first of the owner's authored sequences whose
+    /// start checks and condition tree pass is prepared (authored order).
+    pub fn prepare_conversation(&mut self,owner:usize,context:Option<usize>,player_index:Option<usize>,globals:&super::em2_global_state::State)->Result<bool> {
+        let names:Vec<String>=self.registrations.get(&owner).map(|ids|ids.iter().map(|&id|self.resources[id].key.clone()).collect()).unwrap_or_default();
+        for name in &names {
+            match self.prepare(Some(owner),Some(name),context,player_index,globals,false) {
+                Ok(true)=>return Ok(true),
+                Ok(false)=>{
+                    let resource=self.names[name.as_str()];let seq=&self.resources[resource].sequence;
+                    let text=seq.condition.fields.to_string();
+                    let values:Vec<String>=text.split("\"name\":\"").skip(1).filter_map(|t|t.split('"').next()).map(|n|format!("{n}={:?}",globals.get(n))).collect();
+                    log::info!("EM2 conversation candidate {name}: declined (flags {:#x}, globals {})",seq.flags,values.join(", "));
+                }
+                Err(error)=>log::info!("EM2 conversation candidate {name}: {error:#}"),
+            }
+        }
+        Ok(false)
+    }
     pub fn force_interrupt(&mut self,owner:Option<usize>,name:Option<&str>)->bool {
         let matches = self.is_playing(owner, name);
         if matches {

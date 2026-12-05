@@ -946,3 +946,6 @@ SetAppCulledViewport
 SetAppCulledOnNode
 ClearAppCulled
 ClearAppCulledViewport
+
+# Blotworx helper used by WaitForLevelToLoad / WaitForLevelLoad
+BwxIsLevelLoadPending

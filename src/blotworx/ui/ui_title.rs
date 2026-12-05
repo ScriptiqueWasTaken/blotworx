@@ -421,6 +421,20 @@ pub(in crate::blotworx) enum PcAction {
 }
 
 const PC_EVENT: &str = "__bwx_pc_event";
+/// `BindGameProperty(name, clip, "_frame")` (the PC paint and thinner meters) shows the
+/// bound value as a timeline frame, so the host moves the clip with gotoAndStop.
+const PC_GOTO: &str = "__bwx_pc_goto";
+const PC_PLACE: &str = "__bwx_pc_place";
+
+fn pc_goto(player: &mut ruffle_core::Player, target: &str, frame: f64) {
+    player.call_internal_interface(&format!("__bwx_{PC_GOTO}"), [Value::String(target.into()), Value::Number(frame)]);
+}
+
+/// Percent (0..=100) to a frame of a meter clip whose first frame is empty.
+fn meter_frame(percent: f64, total_frames: f64) -> f64 {
+    let last = total_frames.max(1.);
+    (1. + (percent.clamp(0., 100.) / 100. * (last - 1.)).round()).clamp(1., last)
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct PcOptions {
@@ -632,6 +646,64 @@ fn pc_bridge(version: u8) -> Result<Vec<u8>> {
     variable(&mut bind, "property")?;
     bind.write_action(&Action::GetMember)?;
     bind.write_action(&Action::Return)?;
+    let mut goto_body = Vec::new();
+    {
+        let mut goto = Writer::new(&mut goto_body, version);
+        variable(&mut goto, "frame")?;
+        push(&mut goto, StackValue::Int(1))?;
+        variable(&mut goto, "target")?;
+        goto.write_action(&Action::GetVariable)?;
+        string(&mut goto, "gotoAndStop")?;
+        goto.write_action(&Action::CallMethod)?;
+        goto.write_action(&Action::Return)?;
+    }
+    // __bwx_pc_place(target, x, y, visible): move a clip to a stage point in its parent's space.
+    let mut place_body = Vec::new();
+    {
+        let mut w = Writer::new(&mut place_body, version);
+        string(&mut w, "pt")?;
+        string(&mut w, "x")?; variable(&mut w, "x")?;
+        string(&mut w, "y")?; variable(&mut w, "y")?;
+        push(&mut w, StackValue::Int(2))?;
+        w.write_action(&Action::InitObject)?;
+        w.write_action(&Action::DefineLocal)?;
+        string(&mut w, "clip")?;
+        variable(&mut w, "target")?;
+        w.write_action(&Action::GetVariable)?;
+        w.write_action(&Action::DefineLocal)?;
+        variable(&mut w, "pt")?;
+        push(&mut w, StackValue::Int(1))?;
+        variable(&mut w, "clip")?;
+        string(&mut w, "_parent")?;
+        w.write_action(&Action::GetMember)?;
+        string(&mut w, "globalToLocal")?;
+        w.write_action(&Action::CallMethod)?;
+        w.write_action(&Action::Pop)?;
+        for axis in ["x", "y"] {
+            variable(&mut w, "clip")?;
+            string(&mut w, &format!("_{axis}"))?;
+            variable(&mut w, "pt")?;
+            string(&mut w, axis)?;
+            w.write_action(&Action::GetMember)?;
+            w.write_action(&Action::SetMember)?;
+        }
+        variable(&mut w, "clip")?;
+        string(&mut w, "_visible")?;
+        variable(&mut w, "visible")?;
+        w.write_action(&Action::SetMember)?;
+        push(&mut w, StackValue::Bool(true))?;
+        w.write_action(&Action::Return)?;
+    }
+    writer.write_action(&Action::DefineFunction(DefineFunction {
+        name: swf::SwfStr::from_utf8_str(PC_PLACE),
+        params: ["target", "x", "y", "visible"].map(swf::SwfStr::from_utf8_str).to_vec(),
+        actions: &place_body,
+    }))?;
+    writer.write_action(&Action::DefineFunction(DefineFunction {
+        name: swf::SwfStr::from_utf8_str(PC_GOTO),
+        params: ["target", "frame"].map(swf::SwfStr::from_utf8_str).to_vec(),
+        actions: &goto_body,
+    }))?;
     writer.write_action(&Action::DefineFunction(DefineFunction {
         name: swf::SwfStr::from_utf8_str("BindGameProperty"),
         params: ["property", "receiver", "field"].map(swf::SwfStr::from_utf8_str).to_vec(),
@@ -688,9 +760,36 @@ pub(in crate::blotworx) struct PcStage {
     dialogue: Option<u64>,
     map_art: pc_map::Art,
     root: PathBuf,
+    /// Resolved path of the HUD's own player-one brush cursor clip (p1cursor).
+    cursor_path: Option<String>,
 }
 
 impl PcStage {
+    /// The PC HUD draws the brush cursor itself (Container.p1cursor follows the movie's
+    /// mouse). Show it at the gameplay aim position, or hide it when there is no cursor.
+    pub(in crate::blotworx) fn set_brush_cursor(&mut self, ui: &egui::Ui, position: Option<egui::Pos2>) -> Result<()> {
+        let mut player = lock(&self.stage.handle)?;
+        // The HUD's player-one cursor clip. Probe once; the movie may still be initializing.
+        if self.cursor_path.is_none() {
+            const CANDIDATES: [&str; 8] = ["_root.p1cursor", "_root.hud.p1cursor", "_root.HUD.p1cursor", "_root.Hud.p1cursor",
+                "_root.container.p1cursor", "_root.hud.container.p1cursor", "_root.mc_hud.p1cursor", "_level0.p1cursor"];
+            self.cursor_path = CANDIDATES.iter().find(|path| matches!(read(&mut player, &format!("{path}._x")), Value::Number(_)))
+                .map(|path| (*path).to_owned());
+            if self.cursor_path.is_none() { return Ok(()); }
+        }
+        let path = self.cursor_path.clone().unwrap_or_default();
+        let rect = Stage::fit(ui, self.stage.design_size);
+        let (x, y) = position.map_or((0., 0.), |pos| (
+            f64::from((pos.x - rect.left()) / rect.width()) * f64::from(self.stage.design_size[0]),
+            f64::from((pos.y - rect.top()) / rect.height()) * f64::from(self.stage.design_size[1])));
+        player.call_internal_interface(&format!("__bwx_{PC_PLACE}"),
+            [Value::String(path.into()), Value::Number(x), Value::Number(y), Value::Bool(position.is_some())]);
+        Ok(())
+    }
+
+    pub(in crate::blotworx) fn brush_cursor_path(&self) -> Option<&str> { self.cursor_path.as_deref() }
+
+
     pub(in crate::blotworx) fn load(root: &Path, pack: &str, movie_path: &str) -> Result<Self> {
         let root = root.canonicalize()?;
         let packs = [pack, "UIControllerButton.pak", "UIDialogBox.pak", "UIMessageBox_Container.pak",
@@ -706,7 +805,7 @@ impl PcStage {
             code: 12, body: pc_bridge(movie.version)?, long_length: true,
         });
         movie.tags.insert(first_action + 1, crate::gfx::GfxTag {
-            code: 12, body: frontend_bridge(movie.version, &["OnInitialize", PC_EVENT])?, long_length: true,
+            code: 12, body: frontend_bridge(movie.version, &["OnInitialize", PC_EVENT, PC_GOTO, PC_PLACE])?, long_length: true,
         });
         let locale = super::super::em2_dialogue::Dictionary::load_ui(&root)
             .map(Arc::new).map_err(|error| log::warn!("EM2 UI localization: {error:#}")).ok();
@@ -714,7 +813,7 @@ impl PcStage {
         let now = std::time::Instant::now();
         Ok(Self { stage, last:now, properties:Default::default(),
             buttons: super::super::input::poll().buttons, stick_direction:0, stick_repeat_at:now,
-            pointer_down:false, options_dirty:false, dialogue: None, map_art: Default::default(), root })
+            pointer_down:false, options_dirty:false, dialogue: None, map_art: Default::default(), root, cursor_path: None })
     }
 
     pub(in crate::blotworx) fn set_pause_map(&mut self, map: crate::blotworx::map_info::PauseMap) {
@@ -822,7 +921,17 @@ impl PcStage {
                         Value::Null | Value::Undefined => continue,
                         _ => receiver,
                     };
-                    write(&mut player, &format!("{target}.{field}"), value.clone());
+                    let total = match (field.as_str(), value) {
+                        ("_frame", Value::Number(_)) => match read(&mut player, &format!("{target}._totalframes")) {
+                            Value::Number(total) if total > 1. => Some(total),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    match (total, value) {
+                        (Some(total), Value::Number(percent)) => pc_goto(&mut player, &target, meter_frame(*percent, total)),
+                        _ => write(&mut player, &format!("{target}.{field}"), value.clone()),
+                    }
                     self.properties.insert((*name).into(), value.clone());
                 }
             }

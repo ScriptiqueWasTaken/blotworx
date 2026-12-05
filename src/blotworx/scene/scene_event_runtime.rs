@@ -240,6 +240,9 @@ pub struct Runtime {
     guardians:super::guardians::State,
     camera_trackers:Vec<super::em2_camera_tracking::Owned>,
     templates:Option<std::sync::Arc<super::em2_children::Templates>>,
+    named_fx:HashMap<(usize,String),usize>,
+    pending_conversation:Option<usize>,
+    fx_expiry:Vec<(usize,f32)>,
     maps:super::map_info::Volumes,
     quest_path:super::em2_quest_path::State,
     music:super::em2_music::Cache,
@@ -352,6 +355,34 @@ fn property<'a>(component: &'a Component, name: &str) -> Option<&'a serde_json::
         .iter()
         .find(|p| p.name == name)
         .map(|p| &p.value)
+}
+/// Brush hose attachment: the stream entity's position and scale with its emission axis
+/// (BLOTWORX_EM2_HOSE_AXIS: x, y, z, -x, -y or -z; default z) pointing at the target.
+fn hose_aim(transform: &[f32; 16], target: [f32; 3]) -> Option<[f32; 16]> {
+    let origin = [transform[12], transform[13], transform[14]];
+    let d = [target[0] - origin[0], target[1] - origin[1], target[2] - origin[2]];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if !(len > 1e-4) { return None; }
+    let f = [d[0] / len, d[1] / len, d[2] / len];
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let norm = |v: [f32; 3]| { let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / l, v[1] / l, v[2] / l] };
+    let up = if f[1].abs() > 0.99 { [1., 0., 0.] } else { [0., 1., 0.] };
+    let side = norm(cross(up, f));
+    let up = cross(f, side);
+    let scale = (transform[8] * transform[8] + transform[9] * transform[9] + transform[10] * transform[10]).sqrt().max(1e-6);
+    static AXIS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let axis = AXIS.get_or_init(|| std::env::var("BLOTWORX_EM2_HOSE_AXIS").unwrap_or_else(|_| "z".into()));
+    let neg = |v: [f32; 3]| [-v[0], -v[1], -v[2]];
+    // Columns (x, y, z) so that the chosen local axis maps to the aim direction.
+    let (x, y, z) = match axis.as_str() {
+        "x" => (f, up, neg(side)), "-x" => (neg(f), up, side),
+        "y" => (side, f, neg(up)), "-y" => (side, neg(f), up),
+        "-z" => (neg(side), up, neg(f)), _ => (side, up, f),
+    };
+    let mut m = [0.; 16];
+    for (c, v) in [x, y, z].into_iter().enumerate() { for r in 0..3 { m[c * 4 + r] = v[r] * scale; } }
+    m[12] = origin[0]; m[13] = origin[1]; m[14] = origin[2]; m[15] = 1.;
+    Some(m)
 }
 fn lifetime_remaining(entity: &RuntimeEntity) -> Option<f32> {
     entity.components.iter()
@@ -809,7 +840,9 @@ impl Runtime {
         let entity=&self.entities[owner];
         let usable=entity.components.iter().find(|c|c.class_name=="UsableComponent").unwrap();
         let once=property(usable,"UsableOnce").map(|v|v.as_bool().context("Invalid usable-once flag")).transpose()?.unwrap_or(false);
+        log::info!("EM2 use: {}",self.entities[owner].name);
         self.outputs.emit(owner,"OnUse",self.player,time);
+        if self.entities[owner].components.iter().any(|c|c.class_name=="ConversationComponent") {self.pending_conversation=Some(owner);}
         if once{self.disabled_usables.insert(owner);}
         self.uses_started+=1;self.last_usable=Some(owner);Ok(true)
     }
@@ -863,6 +896,18 @@ impl Runtime {
         self.audio_posts.drain()
     }
     /// Raw dump of every JPSLightComponent (BLOTWORX_LIGHT_DUMP=path): name, position and all properties.
+    /// BLOTWORX_ENTITY_DUMP=path;filter: every live entity whose name contains the filter
+    /// (case-insensitive), with all components and properties. Investigation aid.
+    pub fn dump_entities(&self,spec:&str) {
+        let (path,filter)=spec.split_once(';').unwrap_or((spec,""));
+        let filter=filter.to_ascii_lowercase();
+        let rows:Vec<_>=self.entities.iter().enumerate()
+            .filter(|(owner,e)|!self.retired.contains(owner)&&e.name.to_ascii_lowercase().contains(&filter))
+            .map(|(owner,e)|serde_json::json!({"owner":owner,"entity":e.name,"id":e.id,"model":e.model_asset,"hidden":self.hidden.contains(&owner),
+                "position":&e.transform[12..15],"components":e.components.iter().map(|c|serde_json::json!({"class":c.class_name,
+                "properties":c.properties.iter().map(|p|(p.name.clone(),p.value.clone())).collect::<serde_json::Map<_,_>>()})).collect::<Vec<_>>()})).collect();
+        let _=std::fs::write(path,serde_json::to_string_pretty(&rows).unwrap_or_default());
+    }
     pub fn dump_lights(&self,path:&std::path::Path) {
         let rows:Vec<_>=self.entities.iter().enumerate().filter(|(owner,_)|!self.retired.contains(owner)).flat_map(|(_,e)|e.components.iter().filter(|c|c.class_name=="JPSLightComponent"||c.class_name=="JPSLightBakingComponent"||c.class_name=="RenderSceneEffectsComponent").map(move |c|serde_json::json!({
             "entity":e.name,"class":c.class_name,"position":&e.transform[12..15],
@@ -1107,7 +1152,7 @@ impl Runtime {
             pickups,
             pc_render_profiles,pc_light_sources,hud:super::em2_hud::State::new(settings)?,tools:super::em2_player_tools::State::new(settings),child_links:Vec::new(),child_failures:HashMap::new(),previous_hidden:HashSet::new(),pending_hide_hooks:Vec::new(),source_owners,drip_request_count:0,last_drip_request:None,abilities,sequences,igc,igc_sound_owners:HashMap::new(),igc_animation_owners:HashMap::new(),igc_animation_dispatches:0,igc_dialogue_owners:HashMap::new(),igc_dialogue_requests:0,last_igc_dialogue:None,igc_control_owners:HashMap::new(),igc_player_writes:VecDeque::new(),igc_control_dispatches:0,igc_control_writes_applied:0,igc_origin_token:0,gamebryo_cameras,entities,
             items,checkpoint:Default::default(),pending_level:None,level,movies:Default::default(),maps:Default::default(),quest_path:Default::default(),music:Default::default(),music_overrides:Default::default(),audio,audio_posts:Default::default(),
-            cameras,control_camera_frame:None,camera_manager:None,pending_camera_clear:None,player_constraints,guardians:Default::default(),camera_trackers:Vec::new(),templates:None,
+            cameras,control_camera_frame:None,camera_manager:None,pending_camera_clear:None,player_constraints,guardians:Default::default(),camera_trackers:Vec::new(),templates:None,named_fx:HashMap::new(),pending_conversation:None,fx_expiry:Vec::new(),
             hidden,dialogue_voice:None,dialogue_voices_posted:0,
             ids,
             queries,
@@ -1444,8 +1489,20 @@ impl Runtime {
             self.paint_ammo = (self.paint_ammo + 1.5 * step).min(self.paint_max);
             self.thinner_ammo = (self.thinner_ammo + 1.5 * step).min(self.thinner_max);
         }
+        let firing = fire.as_ref().map(|(ink, _)| *ink);
+        let streams = self.sync_brush_fx(firing);
         let Ok(brush) = &mut self.brush else { return Ok(()); };
         brush.advance(world, self.player, position, fire, step)?;
+        let target = brush.last_target;
+        for (owner, ink) in streams {
+            let aim = target.filter(|_| firing == Some(ink))
+                .and_then(|target| hose_aim(&self.entities[owner].transform, target));
+            self.scene_emitters.set_aim(owner, aim);
+            // EM2 paint is blue, thinner green; the hose models share one default tint.
+            if ink == super::brush::Ink::Thinner && firing == Some(ink) {
+                let _ = self.scene_emitters.set_color(owner, true, 0, [0.35, 0.95, 0.25, 1.0]);
+            }
+        }
         let contacts: Vec<_> = brush.projectiles.step_contacts.clone();
         for contact in &contacts {
             let painted = contact.ink == super::brush::Ink::Paint;
@@ -1471,6 +1528,31 @@ impl Runtime {
             }
         }
         Ok(())
+    }
+    /// Mickey's PaintBrushFX / ThinnerBrushFX children carry the brush spray emitters. The
+    /// original turns each on only while that ink fires; left at StartEmittersEnabled they
+    /// spray constantly while idle.
+    fn sync_brush_fx(&mut self, firing: Option<super::brush::Ink>) -> Vec<(usize, super::brush::Ink)> {
+        use super::brush::Ink;
+        let classify = |template: &str| {
+            let template = template.to_ascii_lowercase();
+            if template.contains("paintbrushfx") || template == "paintstream" { Some(Ink::Paint) }
+            else if template.contains("thinnerbrushfx") || template == "thinnerstream" { Some(Ink::Thinner) }
+            else { None }
+        };
+        let mut stack: Vec<(usize, Option<Ink>)> = vec![(self.player, None)];
+        let mut visited = HashSet::new();
+        let mut streams = Vec::new();
+        while let Some((owner, ink)) = stack.pop() {
+            if !visited.insert(owner) { continue; }
+            if let Some(ink) = ink { self.scene_emitters.set_enabled(owner, firing == Some(ink)); streams.push((owner, ink)); }
+            for (parent, child, template) in &self.child_links {
+                if *parent == owner && !self.retired.contains(child) {
+                    stack.push((*child, ink.or_else(|| classify(template))));
+                }
+            }
+        }
+        streams
     }
     fn apply_tool_visibility(&mut self)->Result<()> {
         while let Some(request)=self.tools.pending_visibility.front().cloned() {
@@ -1749,6 +1831,38 @@ impl Runtime {
         }
         self.spawns.population.insert(spawner, population);
         Ok(Some(handles))
+    }
+
+    /// Clone an FX template (palettes/fx) at the owner's pose through the dynamic spawn path.
+    fn spawn_named_fx(&mut self, owner: usize, template: &str, registry: &mut Scripts) -> Result<Option<usize>> {
+        let Some(templates) = self.templates.clone() else { return Ok(None); };
+        let Some(position) = self.entity_position(owner) else { return Ok(None); };
+        let mut next_identity = self.spawns.next_identity;
+        let mut entity = templates.instantiate(template, &mut next_identity)?.entity;
+        super::em2_spawns::place(&mut entity, position, self.entities[owner].runtime_rotation);
+        self.spawns.next_identity = next_identity;
+        let scene = self.source_keys[owner].0;
+        let pending = super::em2_spawns::Pending { scene, name: self.entities[owner].scene.clone(), spawner: owner,
+            owner: self.entities.len(), definition: entity, snap_to_ground: false };
+        let file = pending.scene_file();
+        let batch = SceneEntities::decode(&[file], std::slice::from_ref(&pending.name))?;
+        let runtime = batch.entities.into_iter().next().context("FX template has no placed root")?;
+        let effect = self.register_spawn_entity(scene, runtime, batch.hidden.contains(&0), None, registry)?;
+        self.spawns.pending.push_back(pending);
+        Ok(Some(effect))
+    }
+
+    /// Retire fire-and-forget effects that have no authored LifetimeComponent.
+    fn expire_named_fx(&mut self) {
+        let now = self.time;
+        let mut index = 0;
+        while index < self.fx_expiry.len() {
+            let (effect, at) = self.fx_expiry[index];
+            if now >= at {
+                if !self.retired.contains(&effect) && !self.removal_queue.contains(&effect) { self.removal_queue.push_back(effect); }
+                self.fx_expiry.swap_remove(index);
+            } else { index += 1; }
+        }
     }
 
     fn register_spawn_entity(&mut self, scene: usize, entity: RuntimeEntity, hidden: bool, group: Option<&str>, scripts: &mut Scripts) -> Result<usize> {
@@ -2275,6 +2389,20 @@ impl Runtime {
         Ok(())
     }
 
+    /// A direct start into a later level has no save or level transition to carry the
+    /// abilities the campaign unlocked earlier (the tutorial unlocks them in Yen Sid's Lab).
+    /// Unlock the standard set before the level's own scripts run, so authored locks still win.
+    pub(super) fn unlock_campaign_abilities(&mut self) -> Result<()> {
+        const UNLOCKED: &[&str] = &["Use", "Jump", "Bounce", "Spin", "Brush", "PaintBlast", "ThinnerBlast"];
+        let player = self.player;
+        for name in UNLOCKED {
+            if self.abilities.basic_unlocked(player, name).is_ok() {
+                self.abilities.set_lock(0, player, name, true, [true; 2])?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn restore_checkpoint(
         &mut self,
         restore: &em2_checkpoint::Restore,
@@ -2525,6 +2653,37 @@ impl Runtime {
                         }
                     }
                     _ => unreachable!(),
+                }
+                Ok(mlua::MultiValue::new())
+            }
+            "StartEmitterByName" | "StartEmitterByNameFireForget" | "StopEmitterByName" => {
+                // FXComponent templates (BreakableFX, UsableFX...) created on demand at the
+                // owner, like the original FX manager. Stop retires the persistent instance.
+                let owner = registry.resolve_native_entity_argument(lua, args.front().cloned().unwrap_or(Value::Nil))?;
+                let template = lua.coerce_string(args.get(1).cloned().unwrap_or(Value::Nil))?
+                    .map(|s| s.to_str().map(|s| s.split(' ').next().unwrap_or_default().to_owned()))
+                    .transpose()?.unwrap_or_default();
+                let Some(owner) = owner.filter(|_| !template.is_empty()) else { return Ok(mlua::MultiValue::new()); };
+                let key = (owner, template.to_ascii_lowercase());
+                if name == "StopEmitterByName" {
+                    if let Some(effect) = self.named_fx.remove(&key) {
+                        if !self.retired.contains(&effect) && !self.removal_queue.contains(&effect) { self.removal_queue.push_back(effect); }
+                    }
+                    return Ok(mlua::MultiValue::new());
+                }
+                if name == "StartEmitterByName" && self.named_fx.get(&key).is_some_and(|e| !self.retired.contains(e)) {
+                    return Ok(mlua::MultiValue::new());
+                }
+                match self.spawn_named_fx(owner, &template, registry) {
+                    Ok(Some(effect)) => {
+                        if name == "StartEmitterByName" { self.named_fx.insert(key, effect); }
+                        else if !self.active_lifetimes.contains(&effect) {
+                            // Fire-and-forget with no authored lifetime: keep it long enough to play out.
+                            self.fx_expiry.push((effect, self.time + 4.0));
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => log::debug!("EM2 FX {template}: {error:#}"),
                 }
                 Ok(mlua::MultiValue::new())
             }
@@ -3229,7 +3388,7 @@ impl Runtime {
             "LevelManager_GetCurrentLevelName" | "LevelManager_GetCurrentState" | "LevelManager_GetCurrentInterior"
                 | "LevelManager_SetCurrentState" | "LevelManager_HasStateFinishedStreaming"
                 | "LevelManager_SetZoneStatusActive" | "LevelManager_SetZoneStatusUnloaded"
-                | "LevelManager_WaitingForStreamingSync" | "LevelManager_HasZoneFinishedStreaming" => self.level.call(lua,name,args),
+                | "LevelManager_WaitingForStreamingSync" | "LevelManager_HasZoneFinishedStreaming" | "BwxIsLevelLoadPending" => self.level.call(lua,name,args),
             "IsAnySequencePlaying" => Ok(mlua::MultiValue::from_vec(vec![Value::Boolean(self.sequences.is_any_playing())])),
             "FireSequence" | "ForceSequence" | "ForceInterruptSequence" | "IsSequencePlaying"=>{
                 let interrupt = name == "ForceInterruptSequence";
@@ -4123,6 +4282,16 @@ impl Runtime {
                         self.player,
                         time,
                     );
+                    // PhysicsTriggerComponent occupancy events (door prefabs count people near
+                    // the door with these). One player: inside once on entry, empty on exit.
+                    let sends_inside = self.entities[volume.owner].components.iter()
+                        .filter(|c| c.class_name == "PhysicsTriggerComponent")
+                        .any(|c| property(c, "Send Inside Events").and_then(|v| v.as_bool()) == Some(true));
+                    if inside && sends_inside {
+                        self.outputs.emit_optional(volume.owner, "OnTriggerInside", Some(self.player), time);
+                    } else if !inside {
+                        self.outputs.emit_optional(volume.owner, "OnTriggerEmpty", Some(self.player), time);
+                    }
                     volume.inside = inside;
                 }
             }
@@ -4178,6 +4347,19 @@ impl Runtime {
             }
             self.dispatch_ready_io(&mut execution, scripts, globals)?;
             if self.checkpoint_restore_requested() { return Ok(()); }
+            if let Some(owner) = self.pending_conversation.take().filter(|o| !self.retired.contains(o)) {
+                let context = self.players[0].entity.filter(|_| self.players[0].enabled);
+                match self.sequences.prepare_conversation(owner, context, Some(0), globals) {
+                    Ok(true) => {
+                        if let Err(error) = self.sequences.present_prepared(globals, |source, owner| scripts.schedule_story_source(source, owner)) {
+                            log::warn!("EM2 conversation with {}: {error:#}", self.entities[owner].name);
+                        }
+                    }
+                    Ok(false) => log::warn!("EM2 conversation with {}: no sequence's conditions passed", self.entities[owner].name),
+                    Err(error) => log::warn!("EM2 conversation with {}: {error:#}", self.entities[owner].name),
+                }
+            }
+            self.expire_named_fx();
             self.advance_lifetimes(delta, &mut execution, scripts, globals)?;
             if self.checkpoint_restore_requested() {
                 return Ok(());
@@ -4210,7 +4392,18 @@ impl Runtime {
         Self::refresh_pc_light_sources(&mut self.pc_light_sources,&self.entities,&self.source_keys,&self.retired,&self.hidden);
         self.audio_posts.prepare_pending(&self.audio);
         if let Err(error) = result {
-            self.error = Some(format!("{error:#}"));
+            let message = format!("{error:#}");
+            if std::env::var_os("BLOTWORX_STRICT_EM2").is_some() {
+                self.error = Some(message);
+            } else {
+                // One failing callback must not freeze every door, NPC and trigger in the
+                // level. Record it (once) and keep the world stepping.
+                let record = serde_json::json!({"error": message});
+                if !self.source_errors.contains(&record) {
+                    log::error!("EM2 script error (continuing): {message}");
+                    self.source_errors.push(record);
+                }
+            }
         }
         Ok(())
     }
@@ -4249,8 +4442,16 @@ impl Runtime {
                 let message = format!("{}: {} -> {}: {error:#}", self.entities[row.owner].name, row.output, row.input);
                 if arrival.is_some() {
                     self.record_map_arrival_error(message);
-                } else {
+                } else if std::env::var_os("BLOTWORX_STRICT_EM2").is_some() {
                     anyhow::bail!("{message}");
+                } else {
+                    // Drop the failing delivery so it can't re-run (and block the rest of
+                    // the tick) forever; record it once and keep dispatching.
+                    let record = serde_json::json!({"error": message});
+                    if !self.source_errors.contains(&record) {
+                        log::error!("EM2 script error (event dropped): {message}");
+                        self.source_errors.push(record);
+                    }
                 }
             }
             self.pending.pop_front();

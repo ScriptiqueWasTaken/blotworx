@@ -279,6 +279,12 @@ impl Manager {
             let finished = self.finished_streaming().map_err(mlua::Error::external)?;
             return Ok(mlua::MultiValue::from_vec(vec![Value::Boolean(finished)]));
         }
+        // WaitForLevelLoad helper: true while a zone/state stream is queued or still loading.
+        if name == "BwxIsLevelLoadPending" {
+            let pending = self.pending.is_some()
+                || !self.finished_streaming().map_err(mlua::Error::external)?;
+            return Ok(mlua::MultiValue::from_vec(vec![Value::Boolean(pending)]));
+        }
         if name == "LevelManager_WaitingForStreamingSync" {
             let waiting = self.pending.is_some()
                 || !self.finished_streaming().map_err(mlua::Error::external)?;

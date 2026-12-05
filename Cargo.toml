@@ -120,7 +120,7 @@ debug = 0
 [profile.dev.package.blotworx]
 opt-level = 1
 debug = 0
-codegen-units = 32
+codegen-units = 256
 incremental = true
 
 [profile.dev.package."*"]

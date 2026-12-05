@@ -20,6 +20,8 @@ pub(super) struct Brush {
     active_ink: Option<Ink>,
     filter: super::physics_filter::GameFilter,
     pub(super) projectiles: Projectiles,
+    /// Last aimed point while firing (drives the hose effect direction).
+    pub(super) last_target: Option<V>,
 }
 
 impl Brush {
@@ -107,6 +109,7 @@ impl Brush {
             burst,
             clock: Default::default(),
             active_ink: None,
+            last_target: None,
             projectiles: Default::default(),
             filter: super::physics_filter::GameFilter {
                 matrix: super::physics_filter::Matrix::retail(),
@@ -134,6 +137,7 @@ impl Brush {
                 origin[1] += self.height;
                 let mut target = brush_preview::target(&world.collision, ray, origin, self.range)?;
                 target[1] += self.target_offset;
+                self.last_target = Some(target);
                 let profile = &self.profiles[usize::from(ink == Ink::Thinner)];
                 for _ in 0..shots {
                     self.projectiles
@@ -142,6 +146,7 @@ impl Brush {
             }
         } else {
             self.active_ink = None;
+            self.last_target = None;
         }
         let filter = &self.filter;
         self.projectiles

@@ -509,7 +509,7 @@ impl eframe::App for Startup {
                             ui_texture(ui.ctx(), &scene.movie_root, "UIControllerButton", "button_a_xbox_tex.nif").ok(),
                         ];
                     }
-                    scene.aim_reticle = ui_texture(ui.ctx(), &scene.movie_root, "UIhud", "mickey_reticle_tex.nif")
+                    scene.aim_reticle = ui_texture(ui.ctx(), &scene.movie_root, "UIhud", "cursor_generic_mickey_tex.nif")
                         .map_err(|error| log::warn!("EM2 aim reticle: {error:#}")).ok();
                     #[cfg(feature = "blotworx-ui-render")]
                     match super::ui_movie::PcStage::load(&scene.movie_root, "UIhud.pak", "ui/flash/hud/hud.gfx") {
@@ -862,6 +862,8 @@ fn build(
             SceneArrival::Checkpoint(checkpoint) => events.restore_checkpoint(checkpoint, &mut scripts)?,
             SceneArrival::Level { progress, .. } => events.restore_level_progress(progress)?,
         }
+    } else if !(level_name.eq_ignore_ascii_case("YensidsLab") && state.name.ends_with("HouseStart")) {
+        if let Some(events) = scene_events.as_mut() { events.unlock_campaign_abilities()?; }
     }
     let event_report=serde_json::json!({"world":scene_events.as_ref().map(|events|events.summary()),"error":scene_events_error});
     let script_report=serde_json::json!({"requested_modules":requested_scripts,"module_errors":script_module_errors,
@@ -950,7 +952,9 @@ fn build(
         }
     })} else {None};
     let playtest=if (options.shared_playtest||options.input_playback.is_some()) && static_collision.is_some() && scene_events.is_some(){
-        let mut controller=super::controller::Controller::new(super::physics::Player::new(player_spawn,player_motion.clone()));
+        // BLOTWORX_EM2_START_AT=x,y,z starts the shared controller at a chosen point (testing aid).
+        let start=std::env::var("BLOTWORX_EM2_START_AT").ok().and_then(|v|{let p:Vec<f32>=v.split(',').filter_map(|x|x.trim().parse().ok()).collect();<[f32;3]>::try_from(p).ok()}).unwrap_or(player_spawn);
+        let mut controller=super::controller::Controller::new(super::physics::Player::new(start,player_motion.clone()));
         if let Some(events)=scene_events.as_ref(){let pose=events.playtest_player_matrix();controller.player.yaw=pose[8].atan2(pose[10]);}
         controller.pitch_limits=cursor_settings.pitch_limits();controller.camera_yaw=vp.yaw;controller.camera_pitch=vp.pitch;Some(controller)
     }else{None};
@@ -2235,6 +2239,7 @@ impl Bootstrap {
             if !REPORTED.swap(true,std::sync::atomic::Ordering::Relaxed) {
                 eprintln!("[sh] {} runtime SH lights{}",records.len(),error.map(|e|format!("; error: {e}")).unwrap_or_default());
                 if let Some(path)=std::env::var_os("BLOTWORX_LIGHT_DUMP") {events.dump_lights(std::path::Path::new(&path));}
+                if let Ok(spec)=std::env::var("BLOTWORX_ENTITY_DUMP") {events.dump_entities(&spec);}
             }
             super::d3d9_draw::set_scene_sh_lights(records);
             super::d3d9_draw::set_scene_direct_lights(events.pc_direct_lights());
@@ -3080,7 +3085,7 @@ impl Bootstrap {
                     (&self.scene_events, &self.playtest, &self.usable_buttons[device])
                 {
                     if let Some(point) = events.playtest_use_prompt(controller.player.position) {
-                        let label = (!self.gamepad_prompts).then_some("E");
+                        let label = (!self.gamepad_prompts).then_some("Space");
                         super::usable_prompt::draw_at_labeled(ui, rect, &view_projection, button, point, label);
                     }
                 }
@@ -3097,7 +3102,20 @@ impl Bootstrap {
                 let cursor_visible = self.playtest.is_some() && (self.mouse_captured || self.gamepad_prompts) && self.preferences.hud
                     && !paused && !self.options_open && events.hud.cursor_visible && !events.hud.cursor_only
                     && !events.playtest_input_restricted();
-                if let Some(reticle) = self.aim_reticle.as_ref().filter(|_| cursor_visible) {
+                #[allow(unused_mut)]
+                let mut hud_cursor = false;
+                #[cfg(feature = "blotworx-ui-render")]
+                if let Some(hud) = pc_hud.as_mut() {
+                    let [x, y] = self.cursor_cam.cursor;
+                    let position = cursor_visible.then(|| rect.center() + egui::vec2(x * rect.width(), -y * rect.height()) * 0.5);
+                    match hud.set_brush_cursor(ui, position) {
+                        Ok(()) => hud_cursor = true,
+                        Err(error) => log::warn!("EM2 HUD cursor: {error:#}"),
+                    }
+                }
+                if hud_cursor {
+                    // The HUD movie's own p1cursor is the brush cursor.
+                } else if let Some(reticle) = self.aim_reticle.as_ref().filter(|_| cursor_visible) {
                     let [x, y] = self.cursor_cam.cursor;
                     let pos = rect.center() + egui::vec2(x * rect.width(), -y * rect.height()) * 0.5;
                     let scale = (rect.width() / 1280.).min(rect.height() / 720.);
@@ -3168,6 +3186,7 @@ impl Bootstrap {
                             self.report["authored_dialogue_movie"] = snapshot;
                         }
                         self.report["authored_hud"] = hud.property_diagnostics();
+                        self.report["hud_cursor_path"] = serde_json::json!(hud.brush_cursor_path());
                         self.report["aim_reticle_visible"] = serde_json::json!(cursor_visible && self.aim_reticle.is_some());
                     }
                     match result {

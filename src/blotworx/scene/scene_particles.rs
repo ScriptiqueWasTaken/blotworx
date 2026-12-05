@@ -29,11 +29,16 @@ pub(super) struct PcEmitters {
     live: BTreeMap<usize, Instance>,
     errors: BTreeMap<usize, String>,
     requested: BTreeMap<usize, bool>,
+    /// Attachment overrides (the brush hose aimed at its target while firing).
+    aims: BTreeMap<usize, [f32; 16]>,
 }
 impl PcEmitters {
+    pub(super) fn set_aim(&mut self, owner: usize, aim: Option<[f32; 16]>) {
+        match aim { Some(m) => { self.aims.insert(owner, m); } None => { self.aims.remove(&owner); } }
+    }
     pub(super) fn new(shaders: super::d3d9_shader::Catalog) -> Self {
         Self { shaders, materials: BTreeMap::new(), warnings: BTreeMap::new(),
-            live: BTreeMap::new(), errors: BTreeMap::new(), requested: BTreeMap::new() }
+            live: BTreeMap::new(), errors: BTreeMap::new(), requested: BTreeMap::new(), aims: BTreeMap::new() }
     }
 
     pub(super) fn drain_materials(&mut self) -> super::d3d9_draw::Materials {
@@ -104,8 +109,9 @@ impl PcEmitters {
     }
     pub(super) fn advance(&mut self, delta: f32, entities: &[super::assets::RuntimeEntity], hidden: &std::collections::HashSet<usize>) {
         self.live.retain(|&owner, instance| {
+            let attachment = self.aims.get(&owner).copied().unwrap_or(entities[owner].transform);
             let result = instance.particles.advance_attached(delta,
-                instance.enabled && !hidden.contains(&owner), entities[owner].transform);
+                instance.enabled && !hidden.contains(&owner), attachment);
             if let Err(error) = result {
                 self.errors.insert(owner, format!("{}: {error:#}", entities[owner].name));
                 return false;

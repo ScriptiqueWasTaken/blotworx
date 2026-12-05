@@ -6,6 +6,47 @@ use std::{
 };
 
 const LOG_BYTES: u64 = 24 * 1024;
+const ERROR_LOG: &str = "blotworx-errors.log";
+
+/// Session error log next to blotworx.log: each distinct WARN/ERROR message once (matched
+/// without its timestamp), with seconds since start and repeat counts at 10x, 100x, 1000x...
+/// Flushed per line, so it is complete when the game exits or crashes.
+#[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
+struct ErrorLog {
+    file: fs::File,
+    started: std::time::Instant,
+    seen: std::collections::HashMap<String, u64>,
+    pending: Vec<u8>,
+}
+#[cfg(not(any(target_os = "horizon", target_os = "emscripten")))]
+impl ErrorLog {
+    fn create(directory: &Path) -> Option<Self> {
+        let path = directory.join(ERROR_LOG);
+        if path.exists() { let _ = fs::rename(&path, directory.join("blotworx-errors-previous.log")); }
+        let mut file = fs::File::create(&path).ok()?;
+        let _ = writeln!(file, "Blotworx {} error log (WARN/ERROR only; each message once)", env!("CARGO_PKG_VERSION"));
+        Some(Self { file, started: std::time::Instant::now(), seen: Default::default(), pending: Vec::new() })
+    }
+    fn record(&mut self, bytes: &[u8]) {
+        self.pending.extend_from_slice(bytes);
+        if !self.pending.ends_with(b"\n") { return; }
+        let text = String::from_utf8_lossy(&std::mem::take(&mut self.pending)).into_owned();
+        let level = if text.contains(" ERROR ") { "ERROR" } else if text.contains(" WARN ") { "WARN" } else { return };
+        // "[2026-12-05T00:26:50Z WARN  target] message": key on target + message.
+        let key = text.split_once(']').map_or(text.as_str(), |(_, rest)| rest).trim().to_owned();
+        let at = self.started.elapsed().as_secs_f32();
+        let count = self.seen.entry(key.clone()).or_insert(0);
+        *count += 1;
+        let mut tens = *count;
+        while tens >= 10 && tens % 10 == 0 { tens /= 10; }
+        let _ = if *count == 1 {
+            writeln!(self.file, "[{at:8.1}s] {level} {key}")
+        } else if tens == 1 {
+            writeln!(self.file, "[{at:8.1}s] (repeated {count}x) {}", key.lines().next().unwrap_or_default())
+        } else { Ok(()) };
+        let _ = self.file.flush();
+    }
+}
 
 fn directory() -> Option<PathBuf> {
     #[cfg(target_os = "android")]
@@ -38,11 +79,13 @@ pub fn install() -> Option<PathBuf> {
         env_logger::Env::default().default_filter_or("warn,blotworx=info,blotworx_phase=info"),
     );
     // Every log line goes to the log file and to the console window the game was started from.
-    struct Tee(fs::File);
+    // Warnings and errors also go to blotworx-errors.log (see ErrorLog).
+    struct Tee(fs::File, Option<ErrorLog>);
     impl std::io::Write for Tee {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             let _ = std::io::stderr().write_all(bytes);
             self.0.write_all(bytes)?;
+            if let Some(errors) = self.1.as_mut() { errors.record(bytes); }
             Ok(bytes.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {
@@ -50,11 +93,13 @@ pub fn install() -> Option<PathBuf> {
             self.0.flush()
         }
     }
-    logger.target(env_logger::Target::Pipe(Box::new(Tee(file))));
+    let errors = ErrorLog::create(&directory);
+    logger.target(env_logger::Target::Pipe(Box::new(Tee(file, errors))));
     logger.try_init().ok()?;
     let previous = std::panic::take_hook();
     // Keep writing to the same session even if a second process rotates its name.
     let crash_log = std::sync::Mutex::new(fs::OpenOptions::new().append(true).open(&path).ok());
+    let errors_path = directory.join(ERROR_LOG);
     std::panic::set_hook(Box::new(move |info| {
         if let Ok(mut file) = crash_log.lock() {
             if let Some(file) = file.as_mut() {
@@ -64,6 +109,9 @@ pub fn install() -> Option<PathBuf> {
                     std::backtrace::Backtrace::force_capture()
                 );
             }
+        }
+        if let Ok(mut errors) = fs::OpenOptions::new().append(true).open(&errors_path) {
+            let _ = writeln!(errors, "PANIC {info}\n{}", std::backtrace::Backtrace::force_capture());
         }
         previous(info);
     }));

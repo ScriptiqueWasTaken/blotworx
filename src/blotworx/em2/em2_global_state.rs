@@ -44,9 +44,24 @@ impl State {
     ) -> mlua::Result<mlua::MultiValue> {
         use mlua::{FromLua, Value};
         if !matches!(name, "GetGlobal" | "SetGlobal") {
-            return Err(mlua::Error::external(format!(
-                "EM2 world service is not implemented: {name}"
-            )));
+            if std::env::var_os("BLOTWORX_STRICT_EM2").is_some() {
+                return Err(mlua::Error::external(format!(
+                    "EM2 world service is not implemented: {name}"
+                )));
+            }
+            // Logged once and skipped so the level's scripts keep running (README).
+            static SEEN: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+            if let Ok(mut seen) = SEEN.lock() {
+                if seen.get_or_insert_with(Default::default).insert(name.to_owned()) {
+                    log::warn!("EM2 world service not implemented (ignored): {name}");
+                }
+            }
+            // Percent queries feed numeric comparisons; a fresh profile has none.
+            let result = match name {
+                "GetScrapperPercent" | "GetHeroPercent" => Value::Number(0.),
+                _ => Value::Nil,
+            };
+            return Ok(mlua::MultiValue::from_vec(vec![result]));
         }
         let key = String::from_lua(args.front().cloned().unwrap_or(Value::Nil), lua)?;
         let result = if name == "GetGlobal" {
